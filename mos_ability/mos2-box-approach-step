@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# Interactive, per-step confirmed, low-speed MOS2 commissioning script for
+# verifying dual-arm approach trajectory: wp1 -> wp2 -> (auto-split) -> q_pre.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+source ./mos2-observation.env
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+read -r -d '' PY_SCRIPT <<'PY' || true
+import argparse
+from dataclasses import replace
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import time
+from uuid import uuid4
+
+from galaxea_r1pro import R1ProSDK, RobotProfile
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+
+
+def find_latest_report() -> Path:
+    root = Path(os.environ.get("SEMANTIC_ABILITY_ARTIFACT_ROOT", Path.home() / ".cache/mos2-observation"))
+    base = root / "box_pick"
+    if not base.is_dir():
+        raise SystemExit(f"未找到预览产物目录：{base}，请先运行 ./mos_ability/mos2-box-preview")
+    reports = sorted(base.glob("*/report.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not reports:
+        raise SystemExit(f"目录 {base} 下没有任何 report.json，请先运行 ./mos_ability/mos2-box-preview")
+    return reports[0]
+
+
+JOINT_VEL_LIMITS = (3.0, 3.0, 3.0, 6.0, 3.0, 3.0, 3.0) * 2
+
+
+def expand_steps(
+    waypoints: list[dict],
+    max_step_rad: float,
+    start_left: list[float] | None = None,
+    start_right: list[float] | None = None,
+) -> list[dict]:
+    """Build ordered joint steps, subdividing any large segment to stay below 18 s timeout."""
+    steps: list[dict] = []
+    prev_left: list[float] | None = start_left
+    prev_right: list[float] | None = start_right
+    for wp in waypoints:
+        left = [float(x) for x in wp["left"]]
+        right = [float(x) for x in wp["right"]]
+        name = str(wp["name"])
+        if prev_left is not None and prev_right is not None:
+            delta = max(abs(a - b) for a, b in zip(prev_left + prev_right, left + right))
+            segments = max(1, math.ceil(delta / max_step_rad))
+        else:
+            segments = 1
+        for i in range(1, segments + 1):
+            frac = i / segments
+            if i < segments:
+                cur_left = [a + (b - a) * frac for a, b in zip(prev_left, left)]
+                cur_right = [a + (b - a) * frac for a, b in zip(prev_right, right)]
+                step_name = f"{name}_seg{i}/{segments}"
+                tcp = None
+            else:
+                cur_left, cur_right = left, right
+                step_name = name
+                tcp = wp.get("tcp")
+            steps.append(dict(name=step_name, left=cur_left, right=cur_right, tcp=tcp))
+        prev_left, prev_right = left, right
+    return steps
+
+
+def fmt_vec(values: list[float], digits: int = 3) -> str:
+    return "[" + ", ".join(f"{v:+.{digits}f}" for v in values) + "]"
+
+
+def ask_action(prompt: str) -> str:
+    while True:
+        try:
+            ans = input(prompt).strip().lower()
+        except EOFError:
+            return "q"
+        if ans in ("y", "s", "q"):
+            return ans
+        print("请输入 y（执行该步）、s（跳过）或 q（安全退出）。")
+
+
+def run_joint_step(service: R1ProAbilityService, label: str, params: dict) -> dict:
+    key = uuid4().hex
+    t0 = time.monotonic()
+    rec = service.invoke("control_both_arms_joint", dict(params, execute=True, invocation_id=key))
+    try:
+        while rec.get("status") == "running":
+            elapsed = time.monotonic() - t0
+            fb = (rec.get("feedback") or [{}])[-1]
+            errs = (fb.get("metrics") or {}).get("errors") or {}
+            if errs:
+                l_err = errs.get("left", [None])[0]
+                r_err = errs.get("right", [None])[0]
+                err_txt = (
+                    f"max_err L={l_err:.4f} R={r_err:.4f} rad"
+                    if l_err is not None and r_err is not None
+                    else ""
+                )
+            else:
+                err_txt = fb.get("phase", "running")
+            print(f"\r  [运行中] {label} | {elapsed:5.1f}s | {err_txt}   ", end="", flush=True)
+            time.sleep(0.2)
+            rec = service.invoke("GetExecution", dict(invocation_id=key))
+    except KeyboardInterrupt:
+        print(f"\n  [中断] 收到 Ctrl+C，正在向控制器请求停止 {label} ...", flush=True)
+        stop_rec = service.invoke("StopExecution", dict(invocation_id=key, reason="operator Ctrl+C"))
+        print(f"  [停止结果] status={stop_rec.get('status')} error={stop_rec.get('error')}")
+        print("  请先现场检查机器人及急停/软停状态后再决定是否继续。")
+        raise SystemExit(130)
+    print()
+    return rec
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="每步人工确认、低速执行的 MOS2 进近轨迹联调脚本（wp1 -> wp2 -> q_pre）"
+    )
+    src = parser.add_mutually_exclusive_group()
+    src.add_argument("--report", type=Path, help="指定 mos2-box-preview 生成的 report.json 路径")
+    src.add_argument("--latest", action="store_true", help="自动加载最近一次 mos2-box-preview 生成的 report.json")
+    parser.add_argument(
+        "--speed-rate", type=float, default=0.05,
+        help="关节规划速度倍率，范围 (0, 0.15]，默认 0.05",
+    )
+    parser.add_argument(
+        "--max-step-rad", type=float, default=1.2,
+        help="单段最大允许单轴位移（rad），超出时自动线性拆段避免 18 s 超时，默认 1.2",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="只读模式：仅读取真机状态并对第 1 步做 preflight_arm，不开启执行权限也不下发任何运动",
+    )
+    parser.add_argument(
+        "--allow-warnings", action="store_true",
+        help="当 report 存在非致命警告（如 rim_depth_disagreement）时仍允许继续确认执行（默认会提示并需输入 y 确认）",
+    )
+    args = parser.parse_args()
+
+    if not math.isfinite(args.speed_rate) or not (0.0 < args.speed_rate <= 0.15):
+        raise SystemExit("--speed-rate 必须在 (0, 0.15] 范围内以保证联调低速安全")
+    if not math.isfinite(args.max_step_rad) or not (0.2 <= args.max_step_rad <= 2.5):
+        raise SystemExit("--max-step-rad 必须在 [0.2, 2.5] 范围内")
+
+    report_path = args.report if args.report is not None else find_latest_report()
+    if not report_path.is_file():
+        raise SystemExit(f"report.json 不存在：{report_path}")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    plan = report.get("plan") or {}
+    approach = plan.get("approach") or {}
+    waypoints = approach.get("waypoints") or []
+    if not waypoints:
+        raise SystemExit(f"{report_path} 中缺少 plan.approach.waypoints，请用新版 mos2-box-preview 重新生成")
+
+    app_status = approach.get("status")
+    checks_status = (report.get("checks") or {}).get("status")
+    print("=" * 72)
+    print(f"预览报告: {report_path}")
+    print(f"采集时间戳: {report.get('stamp_ns')} | 目标箱心高: {plan.get('center_height_mm')} mm")
+    print(f"离线检查: checks={checks_status} | approach={app_status}")
+    print(
+        f"安全间隙: min_self_gap={approach.get('min_self_gap_m', float('nan')):.3f} m | "
+        f"min_hand_sep={approach.get('min_hand_separation_m', float('nan')):.3f} m | "
+        f"min_lower_box_gap={approach.get('min_lower_box_gap_m', float('nan')):.3f} m | "
+        f"max_|Y|={approach.get('max_abs_y_m', float('nan')):.3f} m / {approach.get('side_clearance_m')} m"
+    )
+    warnings = plan.get("warnings") or []
+    if warnings:
+        print(f"报告告警: {', '.join(warnings)}")
+    print(f"执行参数: speed_rate={args.speed_rate} | max_step_rad={args.max_step_rad} | dry_run={args.dry_run}")
+    print("=" * 72)
+
+    if app_status != "approach_passed":
+        raise SystemExit(f"拒绝执行：离线进近检查未通过（status={app_status}）")
+
+    base_profile = RobotProfile.load(os.environ["ROBOT_PROFILE_PATH"])
+    if base_profile.options.get("robot_type") != "lumos_mos2":
+        raise SystemExit("当前 ROBOT_PROFILE_PATH 不是 lumos_mos2 配置")
+    if args.dry_run:
+        profile = base_profile
+    else:
+        profile = replace(
+            base_profile,
+            options=dict(base_profile.options, arm_planning=True, allow_mode_switch=True),
+        )
+
+    with R1ProSDK.open(profile, "DualArmBoxPick.ApproachStep") as sdk:
+        snap = sdk.state.snapshot()
+        q_init = list(snap.joints.positions_rad)
+        print(f"\n[真机状态] mode={snap.mode}")
+        print(f"  当前左臂: {fmt_vec(q_init[:7])}")
+        print(f"  当前右臂: {fmt_vec(q_init[7:])}")
+
+        ref_start = approach.get("default_start_joints")
+        if ref_start:
+            ref_vec = list(ref_start["left"]) + list(ref_start["right"])
+            start_diff = max(abs(a - b) for a, b in zip(q_init, ref_vec))
+            print(f"  与标准起始姿态最大偏差: {start_diff:.3f} rad")
+            if start_diff > 0.15:
+                print("  [警告] 当前手臂姿态与标准起始姿态差异较大，请仔细确认第 1 步路径空间！")
+
+        steps = expand_steps(waypoints, args.max_step_rad, start_left=q_init[:7], start_right=q_init[7:])
+        print("\n计划执行步骤（仅验证 wp1 -> wp2 -> q_pre，不执行抓取/闭爪）：")
+        for idx, step in enumerate(steps, 1):
+            print(f"  [{idx}/{len(steps)}] {step['name']}")
+            print(f"      L={fmt_vec(step['left'])}")
+            print(f"      R={fmt_vec(step['right'])}")
+
+        if not args.dry_run:
+            print("\n[安全提醒] 请确认现场已清场、两侧净空充足且有人手持急停值守。")
+            if warnings and not args.allow_warnings:
+                print("  注意：预览报告带有 warnings，请确认已核对 preview.png。")
+            if ask_action("确认开始逐段联调？输入 y 继续 / q 退出 [y/q]: ") != "y":
+                print("已取消执行。")
+                return 0
+
+        joint_svc = R1ProAbilityService("joint_control", sdk)
+
+        for idx, step in enumerate(steps, 1):
+            snap = sdk.state.snapshot()
+            q_now = list(snap.joints.positions_rad)
+            target_14 = step["left"] + step["right"]
+            max_dq = max(abs(a - b) for a, b in zip(q_now, target_14))
+            est_s = max(abs(a - b) / (v * args.speed_rate) for a, b, v in zip(q_now, target_14, JOINT_VEL_LIMITS)) + 1.5
+
+            print("\n" + "-" * 72)
+            print(f"步骤 [{idx}/{len(steps)}]: {step['name']} (control_both_arms_joint, speed_rate={args.speed_rate})")
+            print(f"  当前 mode={snap.mode}")
+            print(f"  目标左臂: {fmt_vec(step['left'])}")
+            print(f"  目标右臂: {fmt_vec(step['right'])}")
+            if step["tcp"] is not None:
+                print(
+                    f"  预期 TCP: L={fmt_vec(step['tcp']['left'])}  "
+                    f"R={fmt_vec(step['tcp']['right'])} (body_link, m)"
+                )
+            print(f"  最大单轴位移: {max_dq:.3f} rad | 预计用时: ~{est_s:.1f} s（超时上限 18 s）")
+            if est_s > 15.0:
+                print("  [警告] 预计耗时接近 18 s 上限，建议调小 --max-step-rad 或略微提高 --speed-rate！")
+
+            params = dict(
+                semantic_flag=True,
+                left_positions=step["left"],
+                right_positions=step["right"],
+                speed_rate=args.speed_rate,
+                expected_positions=q_now,
+            )
+
+            pre = sdk.preflight_arm("control_both_arms_joint", params)
+            print(
+                f"  [预检通过] mode={pre.get('mode')} -> required_mode={pre.get('required_mode')} "
+                f"| seq={pre.get('sequence')}"
+            )
+
+            if args.dry_run:
+                print("  [dry-run] 仅完成第 1 步预检，不发送真实运动命令。")
+                return 0
+
+            action = ask_action(f"  确认执行 [{idx}/{len(steps)}] {step['name']}？[y=执行 / s=跳过 / q=退出]: ")
+            if action == "q":
+                print("用户主动退出联调。")
+                return 0
+            if action == "s":
+                print(f"  已跳过 {step['name']}。")
+                continue
+
+            rec = run_joint_step(joint_svc, step["name"], params)
+            status = rec.get("status")
+            err = rec.get("error")
+            res = rec.get("result") or {}
+            print(
+                f"  [结果] {step['name']}: status={status} | "
+                f"elapsed={res.get('elapsed', float('nan')):.2f}s | error={err}"
+            )
+            if status != "completed":
+                print(json.dumps(rec, indent=2, ensure_ascii=False))
+                print("本步未正常完成，已停止后续步骤。请先现场检查机器人状态！")
+                return 1
+
+            after = sdk.state.snapshot().joints.positions_rad
+            tcp_l = sdk.sensors.get_ee_pose("left").output["data"]["pose"]["position"]
+            tcp_r = sdk.sensors.get_ee_pose("right").output["data"]["pose"]["position"]
+            print(f"  [到位回读] 左臂={fmt_vec(list(after[:7]))}")
+            print(f"  [到位回读] 右臂={fmt_vec(list(after[7:]))}")
+            print(
+                f"  [实测 TCP] L=({tcp_l['x']:+.3f}, {tcp_l['y']:+.3f}, {tcp_l['z']:+.3f})  "
+                f"R=({tcp_r['x']:+.3f}, {tcp_r['y']:+.3f}, {tcp_r['z']:+.3f})"
+            )
+
+        print("\n" + "=" * 72)
+        print("进近验证流程结束（wp1 -> wp2 -> q_pre）。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PY
+exec "$ABILITY_PYTHON" -u -c "$PY_SCRIPT" "$@"

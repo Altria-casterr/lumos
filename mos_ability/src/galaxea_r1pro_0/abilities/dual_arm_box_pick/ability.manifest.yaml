@@ -1,0 +1,39 @@
+abilityName: DualArmBoxPick.Demo
+kind: AtomAbility
+schema:
+  config:
+    openAPIV3Schema:
+      type: object
+      properties:
+        robotProfilePath: {type: string, description: MOS 只读配置}
+        modelRegistryPath: {type: string, description: YOLO 模型配置}
+tasks:
+- taskName: plan_nearest_gray_box
+  taskType: 0
+  abilityRole: grasp_planning
+  actionType: grasp.plan_nearest_gray_box
+  schemaVersion: 2
+  physical: false
+  summary: 计算双臂预抓取、箱沿贴合和抬升目标，仅作离线检查
+  params:
+  - {name: center_height_mm, type: float, optional: false, description: 箱心离地高度（毫米）}
+  - {name: side_clearance_m, type: float, optional: true, default: 0.70, description: 机身中心到左右两侧允许的最大半宽（米）}
+  - {name: dry_run, type: bool, optional: true, default: true, description: 只接受 true}
+  - {name: invocation_id, type: string, optional: true, description: 幂等 ID}
+  returns:
+  - {name: None, type: object, description: 目标坐标、逆解检查与预览路径}
+- taskName: GetExecution
+  taskType: 1
+  summary: 查询预览记录
+  params:
+  - {name: invocation_id, type: string, optional: false}
+  returns:
+  - {name: None, type: object}
+- taskName: StopExecution
+  taskType: 2
+  summary: 查询或终止预览记录
+  params:
+  - {name: invocation_id, type: string, optional: false}
+  - {name: reason, type: string, optional: true}
+  returns:
+  - {name: None, type: object}

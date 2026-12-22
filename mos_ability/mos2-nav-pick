@@ -1,0 +1,638 @@
+#!/usr/bin/env python3
+"""MOS 2.0 端到端串联脚本：直接导航发点 -> start_prepare -> 双臂自动低速抓箱。
+
+默认只读预检（--dry-run）；显式传 --execute 才下发真机运动指令。
+
+流程：
+  Step 1: 直接向 lumos_dev 内 nav_core 的 /goal_pose 发布目标坐标（不走 woosh_navigation ability），
+          等待 /move_status 到位并用 /center_localization 校验误差（默认 xy <= 3 cm, yaw <= 10 deg）。
+  Step 2: 调用 ./start_prepare --yes 张开双爪至 100% 并将双臂低速移至标准预备姿态。
+  Step 3: 调用 ./mos2-box-exec --center-height-mm 955 --execute --yes 自动采集、规划并连续低速完成抓箱。
+
+示例：
+  ./mos2-nav-pick                         # 全流程只读预检（检查定位/误差 + prepare预检 + 抓箱规划预检）
+  ./mos2-nav-pick --execute               # 启动前一次确认，随后 Step 1 -> Step 2 -> Step 3 全自动低速执行
+  ./mos2-nav-pick --execute --yes         # 跳过启动前确认，直接全自动低速执行
+  ./mos2-nav-pick --x 0.224 --y 1.362 --yaw-deg -1.25 --execute
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+# 2026-12-17 现场 insight_real_origin 地图实测抓箱工位坐标（map -> base_link）
+DEFAULT_GOAL_X = 0.22433
+DEFAULT_GOAL_Y = 1.36219
+DEFAULT_GOAL_YAW_DEG = -1.246
+DEFAULT_XY_TOL_M = 0.03
+DEFAULT_YAW_TOL_DEG = 10.0
+DEFAULT_CENTER_HEIGHT_MM = 955.0
+
+CYCLONEDDS_XML = (
+    '<CycloneDDS xmlns="https://cdds.io/config">'
+    '<Domain id="any"><Discovery>'
+    '<ParticipantIndex>auto</ParticipantIndex>'
+    '<MaxAutoParticipantIndex>64</MaxAutoParticipantIndex>'
+    '</Discovery></Domain></CycloneDDS>'
+)
+
+_NAV_WORKER_PY = r'''
+import json
+import math
+import signal
+import sys
+import time
+
+import rclpy
+from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import Odometry
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Bool, Float32, String
+
+CFG = json.loads(sys.argv[1])
+SUCCESS_STATES = {"goal reached", "completed", "success"}
+FAILURE_TOKENS = ("fail", "abort", "cancel", "error", "timeout", "blocked", "unreachable", "invalid")
+
+
+def wrap_rad(a: float) -> float:
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def yaw_from_quat(x: float, y: float, z: float, w: float) -> float:
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+
+
+def quat_from_yaw(yaw_rad: float):
+    half = 0.5 * yaw_rad
+    return (0.0, 0.0, math.sin(half), math.cos(half))
+
+
+def pose_errors(cur, gx: float, gy: float, gyaw: float):
+    dx = cur["x"] - gx
+    dy = cur["y"] - gy
+    xy_err = math.hypot(dx, dy)
+    yaw_err_rad = wrap_rad(cur["yaw_rad"] - gyaw)
+    return xy_err, math.degrees(yaw_err_rad)
+
+
+def avg_samples(samples):
+    xs = [s[0] for s in samples]
+    ys = [s[1] for s in samples]
+    zs = [s[2] for s in samples]
+    yaws = [s[3] for s in samples]
+    mx = sum(xs) / len(xs)
+    my = sum(ys) / len(ys)
+    mz = sum(zs) / len(zs)
+    myaw = math.atan2(sum(math.sin(a) for a in yaws), sum(math.cos(a) for a in yaws))
+    return {
+        "x": round(mx, 5),
+        "y": round(my, 5),
+        "z": round(mz, 5),
+        "yaw_rad": round(myaw, 5),
+        "yaw_deg": round(math.degrees(myaw), 3),
+    }
+
+
+def main() -> int:
+    rclpy.init()
+    node = rclpy.create_node("mos2_nav_pick_step1")
+
+    latest_odom = None
+    odom_samples = []
+    collecting = False
+    latest_conf = None
+    nav_active = None
+    saw_active_true = False
+    status_events = []
+    latest_status = ""
+    interrupted = False
+
+    def on_sig(_signum, _frame):
+        nonlocal interrupted
+        interrupted = True
+
+    signal.signal(signal.SIGINT, on_sig)
+    signal.signal(signal.SIGTERM, on_sig)
+
+    def on_odom(msg: Odometry):
+        nonlocal latest_odom
+        p = msg.pose.pose.position
+        o = msg.pose.pose.orientation
+        sample = (float(p.x), float(p.y), float(p.z), yaw_from_quat(o.x, o.y, o.z, o.w))
+        latest_odom = sample
+        if collecting:
+            odom_samples.append(sample)
+
+    def on_conf(msg: Float32):
+        nonlocal latest_conf
+        latest_conf = float(msg.data)
+
+    def on_active(msg: Bool):
+        nonlocal nav_active, saw_active_true
+        nav_active = bool(msg.data)
+        if nav_active:
+            saw_active_true = True
+
+    def on_status(msg: String):
+        nonlocal latest_status
+        latest_status = str(msg.data)
+        status_events.append((time.monotonic(), latest_status))
+
+    qos_latched = QoSProfile(
+        depth=1,
+        durability=DurabilityPolicy.TRANSIENT_LOCAL,
+        reliability=ReliabilityPolicy.RELIABLE,
+    )
+
+    node.create_subscription(Odometry, "/center_localization", on_odom, 10)
+    node.create_subscription(Float32, "/localization_confidence", on_conf, 10)
+    node.create_subscription(Bool, "/nav_core/navigation_active", on_active, qos_latched)
+    node.create_subscription(String, "/move_status", on_status, 10)
+
+    goal_pub = node.create_publisher(PoseStamped, "/goal_pose", 1)
+    interrupt_pub = node.create_publisher(String, "/interrupt_sign", 1)
+
+    def send_cancel():
+        msg = String()
+        msg.data = "[RESET] [CANCEL]"
+        for _ in range(3):
+            interrupt_pub.publish(msg)
+            rclpy.spin_once(node, timeout_sec=0.05)
+            time.sleep(0.05)
+
+    def collect_pose(n_frames: int = 5, timeout_s: float = 5.0):
+        nonlocal collecting
+        odom_samples.clear()
+        collecting = True
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline and len(odom_samples) < n_frames and not interrupted:
+            rclpy.spin_once(node, timeout_sec=0.05)
+        collecting = False
+        if not odom_samples:
+            return None
+        return avg_samples(odom_samples[-n_frames:])
+
+    def emit_result(obj: dict) -> int:
+        print("__RESULT__:" + json.dumps(obj, ensure_ascii=False), flush=True)
+        return 0 if obj.get("ok") else 1
+
+    try:
+        # 1) 等待 /goal_pose 订阅者与定位话题就绪
+        t_wait = time.monotonic()
+        while time.monotonic() - t_wait < 5.0 and not interrupted:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            if goal_pub.get_subscription_count() > 0 and latest_odom is not None:
+                break
+
+        subs = goal_pub.get_subscription_count()
+        if subs == 0:
+            return emit_result({
+                "ok": False,
+                "reason": "未检测到 /goal_pose 订阅者（请确认 lumos_dev 内 af_nav 导航栈已启动）",
+            })
+
+        cur_pose = collect_pose(n_frames=5, timeout_s=5.0)
+        if cur_pose is None:
+            return emit_result({
+                "ok": False,
+                "reason": "未收到 /center_localization 定位数据，无法判断机器人坐标",
+            })
+
+        gx = float(CFG["x"])
+        gy = float(CFG["y"])
+        gyaw = math.radians(float(CFG["yaw_deg"]))
+        xy_tol = float(CFG["xy_tol"])
+        yaw_tol_deg = float(CFG["yaw_tol_deg"])
+        min_conf = float(CFG["min_confidence"])
+
+        if latest_conf is not None and latest_conf < min_conf:
+            return emit_result({
+                "ok": False,
+                "reason": f"定位置信度过低 ({latest_conf:.1f}% < {min_conf:.1f}%)，拒绝导航",
+                "confidence": round(latest_conf, 2),
+                "current_pose": cur_pose,
+            })
+
+        xy_err, yaw_err_deg = pose_errors(cur_pose, gx, gy, gyaw)
+        within_tol = (xy_err <= xy_tol) and (abs(yaw_err_deg) <= yaw_tol_deg)
+
+        conf_s = f"{latest_conf:.2f}%" if latest_conf is not None else "N/A"
+        print(
+            f"[NAV] 当前位姿: x={cur_pose['x']:+.4f} y={cur_pose['y']:+.4f} yaw={cur_pose['yaw_deg']:+.2f}deg "
+            f"(confidence={conf_s})",
+            flush=True,
+        )
+        print(
+            f"[NAV] 目标位姿: x={gx:+.4f} y={gy:+.4f} yaw={math.degrees(gyaw):+.2f}deg | "
+            f"当前偏差: xy={xy_err*100:.2f}cm yaw={yaw_err_deg:+.2f}deg | "
+            f"容差: xy<={xy_tol*100:.1f}cm yaw<={yaw_tol_deg:.1f}deg",
+            flush=True,
+        )
+
+        if not CFG["execute"]:
+            print(
+                f"[NAV] [DRY-RUN] 只读预检通过（{'已在目标容差内' if within_tol else '需底盘导航移动'}），未下发 /goal_pose。",
+                flush=True,
+            )
+            return emit_result({
+                "ok": True,
+                "skipped": within_tol,
+                "dry_run": True,
+                "confidence": round(latest_conf, 2) if latest_conf is not None else None,
+                "current_pose": cur_pose,
+                "xy_err_m": round(xy_err, 5),
+                "yaw_err_deg": round(yaw_err_deg, 3),
+                "within_tol": within_tol,
+            })
+
+        if within_tol and not CFG["force_nav"]:
+            print(
+                f"[NAV] 当前位姿已在容差内 (xy={xy_err*100:.2f}cm <= {xy_tol*100:.1f}cm, "
+                f"|yaw|={abs(yaw_err_deg):.2f}deg <= {yaw_tol_deg:.1f}deg)，跳过底盘导航。",
+                flush=True,
+            )
+            return emit_result({
+                "ok": True,
+                "skipped": True,
+                "confidence": round(latest_conf, 2) if latest_conf is not None else None,
+                "final_pose": cur_pose,
+                "xy_err_m": round(xy_err, 5),
+                "yaw_err_deg": round(yaw_err_deg, 3),
+            })
+
+        # 2) 发送 /goal_pose
+        status_events.clear()
+        saw_active_true = False
+        qx, qy, qz, qw = quat_from_yaw(gyaw)
+        goal = PoseStamped()
+        goal.header.frame_id = "map"
+        goal.header.stamp = node.get_clock().now().to_msg()
+        goal.pose.position.x = gx
+        goal.pose.position.y = gy
+        goal.pose.position.z = 0.0
+        goal.pose.orientation.x = qx
+        goal.pose.orientation.y = qy
+        goal.pose.orientation.z = qz
+        goal.pose.orientation.w = qw
+
+        sent_at = time.monotonic()
+        goal_pub.publish(goal)
+        print("[NAV] 已发布 /goal_pose，等待 nav_core 导航到位...", flush=True)
+
+        timeout_s = float(CFG["timeout_s"])
+        last_log = 0.0
+        reached_signal = False
+        fail_reason = None
+
+        while time.monotonic() - sent_at < timeout_s:
+            if interrupted:
+                print("\n[NAV] 收到中断信号，正在发送 /interrupt_sign 取消导航...", flush=True)
+                send_cancel()
+                return emit_result({"ok": False, "reason": "operator interrupted"})
+
+            rclpy.spin_once(node, timeout_sec=0.1)
+            now = time.monotonic()
+            elapsed = now - sent_at
+
+            # 检查发送目标后新收到的 /move_status
+            while status_events:
+                ts, st = status_events.pop(0)
+                if ts < sent_at:
+                    continue
+                low = st.strip().lower()
+                print(f"[NAV] /move_status -> {st!r} (t={elapsed:.1f}s)", flush=True)
+                if low in SUCCESS_STATES:
+                    reached_signal = True
+                    break
+                if any(tok in low for tok in FAILURE_TOKENS):
+                    fail_reason = f"导航状态异常: {st!r}"
+                    break
+
+            if reached_signal or fail_reason:
+                break
+
+            # 兜底：若 nav_core 从 active=True 切回 False，且位置已在容差内
+            if saw_active_true and nav_active is False and elapsed >= 1.0 and latest_odom is not None:
+                snap = {"x": latest_odom[0], "y": latest_odom[1], "z": latest_odom[2], "yaw_rad": latest_odom[3]}
+                e_xy, e_yaw = pose_errors(snap, gx, gy, gyaw)
+                if e_xy <= xy_tol and abs(e_yaw) <= yaw_tol_deg:
+                    print(f"[NAV] nav_core 已空闲且当前偏差在容差内 (xy={e_xy*100:.2f}cm, yaw={e_yaw:+.2f}deg)", flush=True)
+                    reached_signal = True
+                    break
+
+            if now - last_log >= 1.0 and latest_odom is not None:
+                snap = {"x": latest_odom[0], "y": latest_odom[1], "z": latest_odom[2], "yaw_rad": latest_odom[3]}
+                e_xy, e_yaw = pose_errors(snap, gx, gy, gyaw)
+                print(
+                    f"[NAV] t={elapsed:5.1f}s | pos=({snap['x']:+.3f},{snap['y']:+.3f},{math.degrees(snap['yaw_rad']):+.1f}deg) | "
+                    f"err_xy={e_xy*100:5.2f}cm err_yaw={e_yaw:+6.2f}deg | active={nav_active} status={latest_status!r}",
+                    flush=True,
+                )
+                last_log = now
+
+        if fail_reason:
+            send_cancel()
+            return emit_result({"ok": False, "reason": fail_reason})
+
+        if not reached_signal:
+            print(f"[NAV] 导航超时 ({timeout_s:.1f}s)，正在取消导航...", flush=True)
+            send_cancel()
+            return emit_result({"ok": False, "reason": f"导航超时 ({timeout_s:.1f}s)"})
+
+        # 3) 停稳后复核最终定位精度（必须满足 xy <= xy_tol 且 |yaw| <= yaw_tol_deg）
+        time.sleep(0.6)
+        final_pose = collect_pose(n_frames=5, timeout_s=4.0)
+        if final_pose is None:
+            return emit_result({"ok": False, "reason": "导航完成后无法读取 /center_localization 复核精度"})
+
+        final_xy, final_yaw_deg = pose_errors(final_pose, gx, gy, gyaw)
+        ok_tol = (final_xy <= xy_tol) and (abs(final_yaw_deg) <= yaw_tol_deg)
+        print(
+            f"[NAV] 到位复核: pos=({final_pose['x']:+.4f}, {final_pose['y']:+.4f}, {final_pose['yaw_deg']:+.2f}deg) | "
+            f"err_xy={final_xy*100:.2f}cm (<= {xy_tol*100:.1f}cm) | "
+            f"err_yaw={final_yaw_deg:+.2f}deg (<= {yaw_tol_deg:.1f}deg) | "
+            f"{'PASS' if ok_tol else 'FAIL'}",
+            flush=True,
+        )
+        return emit_result({
+            "ok": ok_tol,
+            "skipped": False,
+            "reason": "" if ok_tol else (
+                f"到位误差超出容差: xy={final_xy*100:.2f}cm (限 {xy_tol*100:.1f}cm), "
+                f"yaw={final_yaw_deg:+.2f}deg (限 {yaw_tol_deg:.1f}deg)"
+            ),
+            "final_pose": final_pose,
+            "xy_err_m": round(final_xy, 5),
+            "yaw_err_deg": round(final_yaw_deg, 3),
+        })
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+_CANCEL_NAV_PY = r'''
+import time
+import rclpy
+from std_msgs.msg import String
+
+rclpy.init()
+node = rclpy.create_node("mos2_nav_pick_cancel")
+pub = node.create_publisher(String, "/interrupt_sign", 1)
+time.sleep(0.2)
+msg = String()
+msg.data = "[RESET] [CANCEL]"
+for _ in range(3):
+    pub.publish(msg)
+    rclpy.spin_once(node, timeout_sec=0.05)
+    time.sleep(0.05)
+node.destroy_node()
+rclpy.shutdown()
+'''
+
+
+def _remote_bash_script(py_code: str, payload: dict | None = None) -> str:
+    payload_arg = json.dumps(payload or {}, ensure_ascii=False)
+    lines = [
+        "set -eo pipefail",
+        "source /opt/ros/humble/setup.bash",
+        "source /opt/slam/apps/install/setup.bash",
+        "export ROS_DOMAIN_ID=34",
+        "export ROS_LOCALHOST_ONLY=1",
+        "export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp",
+        f"export CYCLONEDDS_URI='{CYCLONEDDS_XML}'",
+        f"python3 -Bu - '{payload_arg}' <<'__NAV_PY__'",
+        py_code,
+        "__NAV_PY__",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _ssh_cmd(args: argparse.Namespace) -> list[str]:
+    if args.local:
+        return ["bash", "-s"]
+    return [
+        args.ssh_binary,
+        "-T",
+        "-oBatchMode=yes",
+        "-oConnectTimeout=5",
+        args.ssh_host,
+        "docker exec -i lumos_dev bash -s",
+    ]
+
+
+def cancel_navigation_remote(args: argparse.Namespace) -> None:
+    print("[NAV] 正在向 lumos_dev 发送 /interrupt_sign 强制取消导航...", flush=True)
+    try:
+        subprocess.run(
+            _ssh_cmd(args),
+            input=_remote_bash_script(_CANCEL_NAV_PY).encode("utf-8"),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10.0,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+def run_step1_nav(args: argparse.Namespace) -> dict:
+    payload = {
+        "x": args.x,
+        "y": args.y,
+        "yaw_deg": args.yaw_deg,
+        "xy_tol": args.xy_tol,
+        "yaw_tol_deg": args.yaw_tol_deg,
+        "timeout_s": args.nav_timeout,
+        "min_confidence": args.min_confidence,
+        "execute": args.execute,
+        "force_nav": args.force_nav,
+    }
+    script = _remote_bash_script(_NAV_WORKER_PY, payload)
+    proc = subprocess.Popen(
+        _ssh_cmd(args),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    proc.stdin.write(script.encode("utf-8"))
+    proc.stdin.close()
+
+    result_obj: dict | None = None
+    try:
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if line.startswith("__RESULT__:"):
+                result_obj = json.loads(line[len("__RESULT__:"):])
+            elif "is not multicast-capable" in line:
+                continue
+            else:
+                print(line, flush=True)
+        rc = proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if args.execute:
+            cancel_navigation_remote(args)
+        raise
+
+    if result_obj is None:
+        return {"ok": False, "reason": f"导航工作进程异常退出 (rc={rc})，未返回结果 JSON"}
+    return result_obj
+
+
+def run_local_script(cmd: list[str], cwd: Path) -> int:
+    proc = subprocess.run(cmd, cwd=str(cwd), check=False)
+    return proc.returncode
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="mos2-nav-pick",
+        description="MOS2 串联流程：1) 直接导航到目标坐标 -> 2) start_prepare 预备姿态 -> 3) 双臂自动低速抓箱",
+    )
+    p.add_argument("--execute", action="store_true", help="显式授权真机执行（默认仅只读预检）")
+    p.add_argument("-y", "--yes", action="store_true", help="配合 --execute 使用：跳过启动前总确认提示")
+
+    nav = p.add_argument_group("Step 1: 导航参数（直接发 /goal_pose 到 nav_core）")
+    nav.add_argument("--x", type=float, default=DEFAULT_GOAL_X, help=f"目标地图 X（米，默认 {DEFAULT_GOAL_X}）")
+    nav.add_argument("--y", type=float, default=DEFAULT_GOAL_Y, help=f"目标地图 Y（米，默认 {DEFAULT_GOAL_Y}）")
+    nav.add_argument("--yaw-deg", type=float, default=DEFAULT_GOAL_YAW_DEG, help=f"目标地图 Yaw（度，默认 {DEFAULT_GOAL_YAW_DEG}）")
+    nav.add_argument("--xy-tol", type=float, default=DEFAULT_XY_TOL_M, help=f"XY 到位容差（米，默认 {DEFAULT_XY_TOL_M} = 3cm）")
+    nav.add_argument("--yaw-tol-deg", type=float, default=DEFAULT_YAW_TOL_DEG, help=f"Yaw 到位容差（度，默认 {DEFAULT_YAW_TOL_DEG}）")
+    nav.add_argument("--nav-timeout", type=float, default=120.0, help="导航超时（秒，默认 120）")
+    nav.add_argument("--min-confidence", type=float, default=50.0, help="最低允许定位置信度百分比（默认 50）")
+    nav.add_argument("--force-nav", action="store_true", help="即使已在容差内也强制向 /goal_pose 发点")
+    nav.add_argument("--skip-nav", action="store_true", help="跳过 Step 1 导航")
+
+    prep = p.add_argument_group("Step 2: start_prepare 参数")
+    prep.add_argument("--prepare-speed", type=float, default=0.05, help="start_prepare 关节速度倍率（默认 0.05）")
+    prep.add_argument("--skip-prepare", action="store_true", help="跳过 Step 2 双臂预备姿态")
+
+    pick = p.add_argument_group("Step 3: dual_arm_box_pick 参数")
+    pick.add_argument("--center-height-mm", type=float, default=DEFAULT_CENTER_HEIGHT_MM, help=f"目标灰箱心离地高度（毫米，默认 {DEFAULT_CENTER_HEIGHT_MM}）")
+    pick.add_argument("--side-clearance-m", type=float, default=0.70, help="左右侧向净空半宽（米，默认 0.70）")
+    pick.add_argument("--approach-speed", type=float, default=0.05, help="进近与下探倍率（默认 0.05）")
+    pick.add_argument("--grasp-speed", type=float, default=0.04, help="内收与抬升倍率（默认 0.04）")
+    pick.add_argument("--gripper-close", type=float, default=0.0, help="闭爪目标开度百分比（默认 0）")
+    pick.add_argument("--gripper-tol", type=float, default=70.0, help="闭爪容差百分比（默认 70）")
+    pick.add_argument("--no-gripper", action="store_true", help="抓箱阶段跳过夹爪张合，仅运行双臂")
+    pick.add_argument("--interactive-pick", action="store_true", help="Step 3 退回逐段回车确认（默认全自动低速连续执行）")
+    pick.add_argument("--skip-pick", action="store_true", help="跳过 Step 3 双臂抓箱")
+
+    conn = p.add_argument_group("连接参数")
+    conn.add_argument("--ssh-host", default="mos", help="SSH 主机别名（默认 mos）")
+    conn.add_argument("--ssh-binary", default="ssh.exe", help="SSH 客户端（WSL 默认 ssh.exe）")
+    conn.add_argument("--local", action="store_true", help="直接在 lumos_dev 容器内本机运行 Step 1")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    base_dir = Path(__file__).resolve().parent
+
+    mode_str = "真机全自动低速执行" if args.execute else "只读预检 (--dry-run)"
+    print("=" * 72, flush=True)
+    print(f"=== MOS2 串联流程: 导航 -> start_prepare -> 双臂抓箱 ({mode_str}) ===", flush=True)
+    print(f"  Step 1 [导航]: target=({args.x:+.4f}, {args.y:+.4f}, yaw={args.yaw_deg:+.2f}deg) | "
+          f"tol=(xy<={args.xy_tol*100:.1f}cm, yaw<={args.yaw_tol_deg:.1f}deg) | skip={args.skip_nav}", flush=True)
+    print(f"  Step 2 [预备]: start_prepare (speed={args.prepare_speed}) | skip={args.skip_prepare}", flush=True)
+    print(f"  Step 3 [抓箱]: center_height={args.center_height_mm:.1f}mm, approach={args.approach_speed}, "
+          f"grasp={args.grasp_speed}, gripper_tol={args.gripper_tol:.0f}%, "
+          f"auto={not args.interactive_pick} | skip={args.skip_pick}", flush=True)
+    print("=" * 72, flush=True)
+
+    if args.execute and not args.yes:
+        print("[安全提醒] 将依次执行：1) 底盘导航 -> 2) 双臂预备姿态 -> 3) 双臂自动低速抓箱。", flush=True)
+        print("           请确认机器人周边清场且有人手持急停值守（Ctrl+C 可随时中断）。", flush=True)
+        try:
+            ans = input(">>> 确认开始真机全流程执行？输入 y 继续 / 其他退出 [y/q]: ").strip().lower()
+        except EOFError:
+            ans = "q"
+        if ans not in ("y", "yes"):
+            print("已取消执行。", flush=True)
+            return 0
+
+    t_all = time.monotonic()
+
+    try:
+        # ---------- Step 1: Direct Navigation ----------
+        if not args.skip_nav:
+            print("\n" + "-" * 72, flush=True)
+            print("[STEP 1/3] 导航到目标坐标（直接发 /goal_pose 到 nav_core）", flush=True)
+            print("-" * 72, flush=True)
+            nav_res = run_step1_nav(args)
+            if not nav_res.get("ok"):
+                print(f"[STEP 1 失败] {nav_res.get('reason')}", file=sys.stderr, flush=True)
+                return 1
+            print(f"[STEP 1 完成] skipped={nav_res.get('skipped')} "
+                  f"xy_err={nav_res.get('xy_err_m', 0)*100:.2f}cm "
+                  f"yaw_err={nav_res.get('yaw_err_deg', 0):+.2f}deg", flush=True)
+
+        # ---------- Step 2: start_prepare ----------
+        if not args.skip_prepare:
+            print("\n" + "-" * 72, flush=True)
+            print("[STEP 2/3] 调用 start_prepare 使双臂到达标准预备位置", flush=True)
+            print("-" * 72, flush=True)
+            prep_cmd = [str(base_dir / "start_prepare"), "--speed-rate", str(args.prepare_speed)]
+            if args.execute:
+                prep_cmd.append("--yes")
+            else:
+                prep_cmd.append("--dry-run")
+            rc = run_local_script(prep_cmd, base_dir)
+            if rc != 0:
+                print(f"[STEP 2 失败] start_prepare 返回退出码 {rc}，中止后续抓箱流程。", file=sys.stderr, flush=True)
+                return rc
+            print("[STEP 2 完成] 双臂与双爪已处于标准预备状态。", flush=True)
+
+        # ---------- Step 3: dual_arm_box_pick ----------
+        if not args.skip_pick:
+            print("\n" + "-" * 72, flush=True)
+            print("[STEP 3/3] 启动双臂抓箱流程 (dual_arm_box_pick)", flush=True)
+            print("-" * 72, flush=True)
+            pick_cmd = [
+                str(base_dir / "mos2-box-exec"),
+                "--center-height-mm", str(args.center_height_mm),
+                "--side-clearance-m", str(args.side_clearance_m),
+                "--approach-speed", str(args.approach_speed),
+                "--grasp-speed", str(args.grasp_speed),
+                "--gripper-close", str(args.gripper_close),
+                "--gripper-tol", str(args.gripper_tol),
+            ]
+            if args.no_gripper:
+                pick_cmd.append("--no-gripper")
+            if args.execute:
+                pick_cmd.append("--execute")
+                if not args.interactive_pick:
+                    pick_cmd.append("--yes")
+            rc = run_local_script(pick_cmd, base_dir)
+            if rc != 0:
+                print(f"[STEP 3 失败] mos2-box-exec 返回退出码 {rc}。", file=sys.stderr, flush=True)
+                return rc
+            print("[STEP 3 完成] 双臂抓箱流程结束。", flush=True)
+
+    except KeyboardInterrupt:
+        print("\n[中断] 收到 Ctrl+C，已中止串联流程。请现场确认机器人静止状态。", flush=True)
+        return 130
+
+    print("\n" + "=" * 72, flush=True)
+    print(f"=== MOS2 串联流程全部完成 ({mode_str}) | 总耗时 {time.monotonic() - t_all:.1f}s ===", flush=True)
+    print("=" * 72, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

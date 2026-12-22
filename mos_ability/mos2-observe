@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$(realpath "$0")")"
+export ABILITY_LOCAL_ENV="$PWD/mos2-observation.env"
+source "$ABILITY_LOCAL_ENV"
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+if [[ ${1:-} == framework ]]; then
+    shift
+    exec "$ABILITY_SRC/galaxea_r1pro_0/abilities/robot_observation/bin/ability" "$@"
+fi
+exec "$ABILITY_PYTHON" - "$@" <<'PY'
+import argparse, json, sys, time
+from galaxea_r1pro import RobotProfile, R1ProSDK
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+from galaxea_r1pro_0.service.entrypoint import RuntimeConfig
+p = argparse.ArgumentParser(description="MOS 2 RobotObservation (read only)")
+p.add_argument("name", nargs="?", default="snapshot", choices=["topics","snapshot","joint_state_left",
+               "joint_state_right","ee_pose_left","ee_pose_right","gripper_state_left",
+               "gripper_state_right","force_data","torso_status","rgb","depth","rgbd",
+               "force_status","localization","localization_status","transform","motion_status",
+               "force_diagnostics","joint_feedback","arm_feedback",
+               "floating_base","camera_info","torso_positions","chassis_feedback"])
+p.add_argument("--camera", choices=["left_arm","right_arm","body","BODY_CAMERA","body_camera","head_left","head_right"])
+p.add_argument("--source",default="BODY_CAMERA")
+p.add_argument("--target",default="body_link")
+p.add_argument("--point",type=float,nargs=3)
+p.add_argument("--stamp-ns",type=int)
+p.add_argument("--samples",type=int,default=100)
+p.add_argument("--axis",choices=["both","left","right"],default="both")
+args = p.parse_args()
+profile = RobotProfile.load(RuntimeConfig.load("RobotObservation.Demo").robot_profile_path)
+if profile.options.get("robot_type") != "lumos_mos2":
+    sys.exit("Expected MOS 2 profile")
+try:
+    with R1ProSDK.open(profile, "RobotObservation.Demo") as sdk:
+        service = R1ProAbilityService("robot_observation",sdk)
+        if args.name == "topics":
+            time.sleep(1.5)
+            result = sdk._backend.client.request("topics")
+        elif args.name in ("rgb","depth","rgbd"):
+            camera = args.camera or ("BODY_CAMERA" if args.name=="rgbd" else "left_arm")
+            result = service.invoke("capture_rgbd", {"sensor_id":camera, "axis":"both" if args.name=="rgbd" else args.name})
+        elif args.name == "transform":
+            result = service.invoke("get_robot_state",dict(observation="transform",source_frame=args.source,
+                target_frame=args.target,point=args.point,stamp_ns=args.stamp_ns))
+        elif args.name == "force_diagnostics":
+            result = service.invoke("get_sensors_state",dict(observation=args.name,samples=args.samples))
+        elif args.name == "force_data":
+            result = service.invoke("get_sensors_state",dict(observation=args.name,axis=args.axis))
+        elif args.name == "camera_info":
+            result = service.invoke("get_sensors_state",dict(observation=args.name,sensor_id=args.camera or "BODY_CAMERA"))
+        elif args.name == "snapshot":
+            result = service.invoke("get_robot_state", {"semantic_flag":True})
+        else:
+            task = "get_robot_state" if args.name in ("torso_status","motion_status","floating_base") else "get_sensors_state"
+            result = service.invoke(task, {"observation":args.name})
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+except (RuntimeError, OSError, ValueError) as e:
+    sys.exit(f"MOS observation failed: {e}")
+PY

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+source "$here/../../../../mos2-yolo.env"
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+exec "$ABILITY_PYTHON" "$here/main.py" "$@"

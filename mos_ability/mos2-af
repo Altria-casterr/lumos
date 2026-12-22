@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Local MOS AbilityFramework control. Only deploy read-only or preview tasks."""
+import io, json, os, shlex, subprocess, sys, time, zipfile
+from pathlib import Path
+import requests, yaml
+
+ROOT = Path(__file__).resolve().parent
+HOME = Path.home()/".local/share/mos2-af"
+URL = "http://127.0.0.1:18080"
+ROLES = "robot_observation chassis_move navigationg torso_control gripper joint_control joint_eef_pose_control yolo_detect".split()
+http = requests.Session()
+http.trust_env = False
+
+def api(path, data=None):
+    if data is None:
+        r=http.get(URL+"/api/"+path,timeout=5)
+    elif isinstance(data,bytes):
+        r=http.post(URL+"/api/"+path,data=data,headers={"Content-Type":"application/zip"},timeout=30)
+    else:
+        r=http.post(URL+"/api/"+path,json=data,timeout=30)
+    if not r.ok:
+        raise SystemExit(f"{path} {r.status_code}: {r.text[:400]}")
+    try: return r.json()
+    except ValueError: return r.text
+
+def spec(role):
+    folder = ROOT/"src/galaxea_r1pro_0/abilities"/role
+    file = next((folder/"crs").glob("*.yaml"))
+    cr = yaml.safe_load(file.read_text())
+    config = {"robotProfilePath": str(ROOT.parent/"mos_sdk/src/galaxea_r1pro/configs/mos2-real.json")}
+    if role=="yolo_detect":
+        config["modelRegistryPath"]=str(folder.parents[1]/"config/models.mos2.json")
+    cr["spec"]["config"]=config
+    return folder, file, cr
+
+def package(role):
+    folder,file,cr=spec(role)
+    buf=io.BytesIO()
+    env="mos2-yolo.env" if role=="yolo_detect" else "mos2-observation.env"
+    launcher=f"""#!/bin/bash
+set -eu
+cd {shlex.quote(str(ROOT))}
+source ./{env}
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC"
+export PYTHONDONTWRITEBYTECODE=1
+export NO_PROXY=127.0.0.1,localhost
+export no_proxy="$NO_PROXY"
+exec "$ABILITY_PYTHON" -u ./mos2-af-entry.py {role} "$@"
+"""
+    with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as z:
+        for name in ("package.yaml","ability.manifest.yaml","main.py"):
+            z.write(folder/name,role+"/"+name)
+        z.writestr(role+"/crs/"+file.name,yaml.safe_dump(cr,sort_keys=False,allow_unicode=True))
+        item=zipfile.ZipInfo(role+"/bin/ability")
+        item.external_attr=0o100755<<16
+        z.writestr(item,launcher)
+    return buf.getvalue()
+
+def instance(role):
+    name=spec(role)[2]["spec"]["abilityName"]
+    found=[v for v in api("instance") if v["ability_name"]==name]
+    return next((v for v in found if v["state"]=="Running"),found[0] if found else None)
+
+def up(roles):
+    try: ready=api("hello")
+    except requests.ConnectionError:
+        subprocess.run(["tmux","new-session","-d","-s","mos2_af","exec ./AbilityFramework >>framework.log 2>&1"],cwd=HOME,check=True)
+        time.sleep(1)
+        ready=api("hello")
+    if ready.strip()!="this is ability framework": raise SystemExit("Unexpected service")
+    for role in roles:
+        cr=spec(role)[2]
+        name=cr["metadata"]["name"]
+        if not any(k["metadata"]["name"]==name for k in api("cr")):
+            print(role,api("package",package(role)),flush=True)
+        if not instance(role):
+            print(name,api("instance",dict(template=name,start=True,connect=True)),flush=True)
+
+def call(role,task,data):
+    item=instance(role)
+    if not item or item["state"]!="Running": raise SystemExit("Instance not running")
+    tasks=spec(role)[2]["spec"]["tasks"]
+    idx=next(t["taskType"] for t in tasks if t["taskName"]==task)
+    base="ability/"+item["instance_id"]+"/api/task/"
+    job=api(base+"start",{"task_type":idx,"input":data})
+    for _ in range(600):
+        result=api(base+"status",dict(task_id=job["task_id"]))
+        if str(result["status"]).lower()!="running":
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return
+        time.sleep(.15)
+    raise SystemExit("Query timed out: "+job["task_id"])
+
+args=sys.argv[1:] or ["status"]
+if args[0]=="up" and all(r in ROLES for r in args[1:]): up(args[1:] or ROLES)
+elif args[0]=="status":
+    for v in api("instance"): print(v["ability_name"],v["state"],v["instance_id"])
+elif args[0]=="call" and len(args)==4 and args[1] in ROLES: call(args[1],args[2],json.loads(args[3]))
+else: raise SystemExit("mos2-af up [roles...] | status | call ROLE TASK JSON")
+

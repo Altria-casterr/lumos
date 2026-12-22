@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+export ABILITY_LOCAL_ENV="$PWD/mos2-yolo.env"
+source "$ABILITY_LOCAL_ENV"
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+if [[ ${1:-} == framework ]]; then
+    shift
+    exec "$ABILITY_SRC/galaxea_r1pro_0/abilities/yolo_detect/bin/ability" "$@"
+fi
+exec "$ABILITY_PYTHON" - "$@" <<'PY'
+import argparse, json, os
+from galaxea_r1pro import RobotProfile, R1ProSDK
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+from galaxea_r1pro_0.service.models import ModelProfileRegistry
+
+p = argparse.ArgumentParser(description="MOS 2 D457 YOLO (read only)")
+p.add_argument("task", nargs="?", default="yolo_detect",
+               choices=["yolo_detect", "generate_point_cloud", "match_target", "estimate_object_pose"])
+p.add_argument("--input", type=json.loads, default={})
+args = p.parse_args()
+params = dict(args.input)
+if args.task == "yolo_detect":
+    params.setdefault("include_masks", False)
+profile = RobotProfile.load(os.environ["ROBOT_PROFILE_PATH"])
+if profile.options.get("robot_type") != "lumos_mos2":
+    raise SystemExit("Expected MOS 2 profile")
+models = ModelProfileRegistry.load(os.environ["MODEL_REGISTRY_PATH"])
+with R1ProSDK.open(profile, "YoloDetect.Demo") as sdk:
+    service = R1ProAbilityService("yolo_detect", sdk, models=models)
+    try:
+        record = service.invoke(args.task, params)
+        print(json.dumps(record, ensure_ascii=False, indent=2, allow_nan=False))
+        if record.get("status") == "failed":
+            raise SystemExit(1)
+    finally:
+        service.close()
+PY

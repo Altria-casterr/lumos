@@ -1,0 +1,19 @@
+kind: AtomAbility
+metadata:
+  name: chassis-move-demo
+spec:
+  abilityName: ChassisMove.Demo
+  package: chassis.move.demo
+  version: 1.0.0
+  position: localhost
+  config:
+    robotProfilePath: /opt/lumos/mos_sdk/src/galaxea_r1pro/configs/mos2-real.json
+  tasks:
+  - taskType: 0
+    taskName: move_relative
+  - taskType: 1
+    taskName: GetExecution
+  - taskType: 2
+    taskName: StopExecution
+  autoStart: false
+  singleton: false

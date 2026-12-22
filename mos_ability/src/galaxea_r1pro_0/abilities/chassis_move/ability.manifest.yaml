@@ -1,0 +1,147 @@
+abilityName: ChassisMove.Demo
+kind: AtomAbility
+schema:
+  config:
+    openAPIV3Schema:
+      description: 能力配置结构
+      properties:
+        robotProfilePath:
+          description: R1 Pro SDK profile 路径
+          type: string
+tasks:
+- taskName: move_relative
+  taskType: 0
+  abilityRole: chassis_move
+  actionType: navigation.move_relative
+  schemaVersion: 2
+  summary: 按起始车体坐标相对移动或原地旋转
+  params:
+  - name: direction
+    type: int
+    optional: true
+    description: 平移时必填。0 前、1 后、2 左、3 右、4 左前、5 右前、6 左后、7 右后、8 自定义
+  - name: distance
+    type: float
+    optional: true
+    description: 非负距离，单位米。与 angle 至少提供一项
+  - name: angle
+    type: float
+    optional: true
+    description: 旋转量，单位弧度，范围 [-π, π]
+  - name: timeout
+    type: float
+    optional: true
+    description: 执行超时秒数，超时后请求取消
+  - name: preview
+    type: bool
+    optional: true
+    description: 传 true 仅校验参数，预览时不传 execute 和 invocation_id
+  - name: execute
+    type: bool
+    optional: true
+    description: 实际执行必须显式传 true
+  - name: invocation_id
+    type: string
+    optional: true
+    description: 实际执行必填，供幂等、查询与取消使用
+  returns:
+  - name: None
+    type: object
+    description: 输出为执行记录字典，示例 {"invocation_id":"m1","task_name":"move_relative","status":"running","command_id":"..."}
+    properties:
+      output:
+        type: object
+        description: 执行记录快照
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          task_name:
+            type: string
+            description: 任务名
+          status:
+            type: string
+            description: 执行状态（running/completed/failed/stopped/interrupted）
+          progress:
+            type: float
+            description: 执行进度
+          phase:
+            type: string
+            description: 当前阶段
+          command_id:
+            type: string
+            description: 底层命令 ID
+          result:
+            type: object
+            description: 命令结果
+          error:
+            type: object
+            description: 错误信息（失败时）
+      message:
+        type: string
+        description: 任务执行说明
+- taskName: GetExecution
+  taskType: 1
+  summary: 查询本 Ability 启动的语义执行
+  params:
+  - name: invocation_id
+    type: string
+    optional: false
+    description: 调用 ID
+  returns:
+  - name: None
+    type: object
+    description: 输出为字典结构，示例 {"output":{"invocation_id":"m1","status":"running",...},"message":"查询执行记录"}
+    properties:
+      output:
+        type: object
+        description: 执行记录快照
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          status:
+            type: string
+            description: 执行状态（running/completed/failed/stopped/interrupted）
+          command_id:
+            type: string
+            description: 底层命令 ID
+          progress:
+            type: float
+            description: 执行进度
+      message:
+        type: string
+        description: 任务执行说明
+- taskName: StopExecution
+  taskType: 2
+  summary: 取消本次 ROS Action 并查询终态
+  params:
+  - name: invocation_id
+    type: string
+    optional: false
+    description: 调用 ID
+  - name: reason
+    type: string
+    optional: true
+    description: 停止原因（可选，默认为 pilot stop）
+  returns:
+  - name: None
+    type: object
+    description: 输出为字典结构，示例 {"output":{"invocation_id":"m1","status":"stopped",...},"message":"停止底层命令"}
+    properties:
+      output:
+        type: object
+        description: 停止后的执行记录
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          status:
+            type: string
+            description: 执行状态（stopped/interrupted）
+          phase:
+            type: string
+            description: 停止阶段（cancelled/stop_pending/unknown）
+      message:
+        type: string
+        description: 任务执行说明

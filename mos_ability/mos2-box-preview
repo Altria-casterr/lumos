@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+source ./mos2-yolo.env
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+exec "$ABILITY_PYTHON" - "$@" <<'PY'
+import argparse, json, os
+from galaxea_r1pro import RobotProfile, R1ProSDK
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+from galaxea_r1pro_0.service.models import ModelProfileRegistry
+
+p = argparse.ArgumentParser(description="Read-only P20 dual-arm box preview")
+p.add_argument("--center-height-mm", required=True, type=float)
+p.add_argument("--side-clearance-m", type=float, default=0.70)
+args = p.parse_args()
+profile = RobotProfile.load(os.environ["ROBOT_PROFILE_PATH"])
+models = ModelProfileRegistry.load(os.environ["MODEL_REGISTRY_PATH"])
+with R1ProSDK.open(profile, "DualArmBoxPick.Demo") as sdk:
+    service = R1ProAbilityService("dual_arm_box_pick", sdk, models=models)
+    try:
+        record = service.invoke("plan_nearest_gray_box", dict(
+            center_height_mm=args.center_height_mm, side_clearance_m=args.side_clearance_m))
+        report = record["result"]["result"]
+        print(json.dumps({k:v for k,v in report.items() if k not in
+                          ("checks","camera_info","base","candidates")}, indent=2, allow_nan=False))
+        checks = report.get("checks", {})
+        print("Offline IK:", checks.get("status", "not evaluated"))
+        if "approach" in checks:
+            app = checks["approach"]
+            print(f"Approach ({app.get('mode')}): {app['status']} (min_self_gap={app['min_self_gap_m']:.3f}m, "
+                  f"min_hand_sep={app.get('min_hand_separation_m', float('nan')):.3f}m, "
+                  f"min_lower_box_gap={app.get('min_lower_box_gap_m', float('nan')):.3f}m, "
+                  f"max_|Y|={app['max_abs_y_m']:.3f}m / {app['side_clearance_m']:.2f}m, "
+                  f"max_step={app.get('max_step_rad', float('nan')):.3f}rad)")
+        if not report.get("plan"):
+            raise SystemExit(2)
+    finally:
+        service.close()
+PY

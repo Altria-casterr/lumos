@@ -1,0 +1,27 @@
+kind: AtomAbility
+metadata:
+  name: joint-eef-pose-control-demo
+spec:
+  abilityName: JointEEFPoseControl.Demo
+  package: joint.eef.pose.control.demo
+  version: 1.0.1
+  position: localhost
+  config:
+    robotProfilePath: /opt/lumos/mos_sdk/src/galaxea_r1pro/configs/mos2-real.json
+  tasks:
+    - taskType: 0
+      taskName: control_single_arm
+    - taskType: 1
+      taskName: control_both_arm
+    - taskType: 2
+      taskName: force_align
+    - taskType: 3
+      taskName: control_single_arm_trajectory
+    - taskType: 4
+      taskName: control_both_arms_trajectory
+    - taskType: 5
+      taskName: GetExecution
+    - taskType: 6
+      taskName: StopExecution
+  autoStart: false
+  singleton: false

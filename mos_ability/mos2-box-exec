@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+source ./mos2-yolo.env
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+exec "$ABILITY_PYTHON" -Bu -m galaxea_r1pro_0.abilities.dual_arm_box_pick.commissioning "$@"

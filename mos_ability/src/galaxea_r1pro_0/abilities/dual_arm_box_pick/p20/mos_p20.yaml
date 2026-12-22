@@ -1,0 +1,132 @@
+frequency_hz: 500
+bind_cpu : 7
+
+# ============================================================================
+# 关节约束 
+# ============================================================================
+joint_limit:
+  #    left arm:  j1    j2     j3     j4     j5     j6     j7    # right arm: j1     j2     j3     j4     j5     j6     j7
+  min_position: [-2.74, -0.05, -2.95, -2.44, -2.75, -1.82, -1.54,             -2.74, -3.13, -2.95, -2.44, -2.75, -1.82, -1.54] #  rad
+  max_position: [ 2.74,  3.13,  2.95,  0.01,  2.75,  1.82,  1.54,              2.74,  0.05,  2.95,  0.01,  2.75,  1.82,  1.54] #  rad
+  velocity:     [ 3.0,  3.0,   3.0,   6.0,   3.0,   3.0,   3.0,               3.0,   3.0,   3.0,   6.0,   3.0,   3.0,   3.0 ] #  rad/s
+  acceleration: [ 6.0,  6.0,   6.0,   24.0,  6.0,   6.0,   6.0,               6.0,   6.0,   6.0,   24.0,  6.0,   6.0,   6.0 ] #  rad/s^2
+  jerk:         [18.0, 18.0,  18.0,   48.0, 18.0,  18.0,  18.0,              18.0,  18.0,  18.0,   48.0, 18.0,  18.0,  18.0 ] #  rad/s^3
+  soft_position_margin: [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05,             0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05] # rad
+
+head_joint_limit:
+  # yaw, pitch；位置范围与 mos_sdk::setHead 保持一致
+  min_position: [-0.618, -0.624]
+  max_position: [ 0.618,  0.030]
+  velocity:     [ 0.25,  0.25] # rad/s
+  acceleration: [ 0.50,  0.50] # rad/s^2
+  jerk:         [ 1.00,  1.00] # rad/s^3
+
+# ============================================================================
+# 笛卡尔约束
+# ============================================================================
+cartesian_limit:
+  #    left arm: x     y     z    right arm: x     y     z
+  velocity:     [0.5,  0.5,  0.5,            0.5,  0.5,  0.5] # m/s
+  acceleration: [1.0,  1.0,  1.0,            1.0,  1.0,  1.0] # m/s^2
+  jerk:         [2.0,  2.0,  2.0,            2.0,  2.0,  2.0] # m/s^3
+  #    left arm / right arm 末端旋转角（slerp 测地角）约束
+  angular_velocity:     [1.5, 1.5] # rad/s
+  angular_acceleration: [3.0, 3.0] # rad/s^2
+  angular_jerk:         [6.0, 6.0] # rad/s^3
+  # m，肩部到 wrist_pitch_link 安全点，与业务控制帧无关
+  safe_wrist_reach_radius: [0.85, 0.85]
+
+
+# ============================================================================
+# WBC Solver Configuration
+# ============================================================================
+wbc:
+  cartesian_control_frame:
+    left: left_end_link
+    right: right_end_link
+  singularity_damping_threshold: 0.05
+  orientation_singularity_damping_threshold: 0.1
+  velocity_damping_weight: 0.1
+  velocity_smoothing_weight: 1.0
+  acceleration_smoothing_weight: 2.0 # 软惩罚相邻拍加速度变化；不是硬 jerk 限制
+  cartesian_servo_time_constant_s: 0.045 # 末端临界阻尼响应时间常数，0 使用原比例跟踪
+  constraint_velocity_scale: 0.2 # 奇异/限位附近将整臂速度逐渐收敛到原上限的 20%
+  joint_limit_avoidance_ratio: 0.15 # 各轴软限位区间两端提前避让的比例，0 关闭
+  # 优先级配置
+  tasks:
+    rotation:
+      priority_level: 1
+      enable: true
+    position:
+      priority_level: 0
+      enable: true
+    null_space_posture:
+      priority_level: 2
+      enable: true
+      kp: 2.0
+      max_velocity: 0.015 # rad/s，每轴相对 P1 解的最大附加速度
+      elbow_swivel_weight: 4.0 # VR 抓取期间，相对姿态保持任务的肘向权重。0 关闭
+      damping_weight: 0.1
+      smoothing_weight: 1.0
+    # elbow:
+    #   priority_level: 3
+    #   enable: true
+    # mid_range:
+    #   priority_level: 4
+    #   enable: true
+
+
+# ============================================================================
+# P20 碰撞约束（仅计算显式注册的碰撞对）
+# ============================================================================
+collision:
+  enabled: true
+  model_file: mos_p20_collision.yaml
+  waist_joint: body_joint  # 必须先通过 setWaistState 同步腰位置/速度，再初始化双臂
+  safety_margin: 0.05       # m，实机标定时优先调这个值
+  activation_distance: 0.10 # m
+  repulsion_gain: 4.0
+  repulsion_weight: 3000.0   # 平滑排斥软目标权重；0 仅关闭主动排斥
+  max_approach_velocity: 0.20 # m/s
+  max_recovery_velocity: 0.05 # m/s，排斥目标速度上限（保留实机调参入口）
+
+  pairs:
+    - {a: left_hand, b: right_forearm}
+    - {a: left_forearm, b: right_hand}
+    - {a: left_forearm, b: right_forearm}
+    - {a: left_hand, b: base}
+    - {a: right_hand, b: base}
+    - {a: left_hand, b: ground}
+    - {a: right_hand, b: ground}
+    - {a: left_hand, b: head}
+    - {a: right_hand, b: head}
+    - {a: left_hand, b: chest}
+    - {a: right_hand, b: chest}
+    - {a: left_forearm, b: head}
+    - {a: right_forearm, b: head}
+    - {a: left_forearm, b: chest}
+    - {a: right_forearm, b: chest}
+    - {a: left_forearm, b: base}
+    - {a: right_forearm, b: base}
+    - {a: left_forearm, b: ground}
+    - {a: right_forearm, b: ground}
+
+
+# ============================================================================
+# IK Solver Configuration
+# ============================================================================
+
+
+# ============================================================================
+# MPC Solver Configuration
+# ============================================================================
+
+
+# # ============================================================================
+# # 求解器配置
+# # ============================================================================
+# qp_solver:
+#   max_iterations: 100     # qpOASES 最大迭代次数 (nWSR)
+#   regularization: 1e-8    # Hessian 数值正则化: H += ε·I，防止数值奇异
+#   damping: 1e-6           # 伪逆阻尼: 防止 Jacobian 奇异
+#   velocity_damping: 1.0  # ||dq||² 软代价权重，偏好小范数解，抑制奇异区/null-space 爆冲

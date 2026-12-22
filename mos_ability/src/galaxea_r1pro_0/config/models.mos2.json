@@ -1,0 +1,15 @@
+{
+  "defaults": {"yolo_detect": "sam-yolo-waic"},
+  "profiles": {
+    "sam-yolo-waic": {
+      "ability_role": "yolo_detect",
+      "provider": "ultralytics",
+      "settings": {
+        "device": "cpu",
+        "imgsz": 640,
+        "conf_threshold": 0.5,
+        "iou_threshold": 0.5
+      }
+    }
+  }
+}

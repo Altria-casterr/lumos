@@ -1,0 +1,46 @@
+# P20 固有的轻量碰撞几何。组名供 mos_p20.yaml 的 collision.pairs 注册。
+spheres:
+  left_forearm:
+    - {frame: left_elbow_pitch_link, radius: 0.08, offset: [0, 0, 0], desc: L_elbow}
+    - {frame: left_wrist_yaw_link, radius: 0.06, offset: [0, 0, 0], desc: L_forearm_upper}
+    - {frame: left_wrist_yaw_link, radius: 0.05, offset: [0, 0, 0.08], desc: L_forearm_lower}
+    - {frame: left_wrist_roll_link, radius: 0.05, offset: [0, 0, 0], desc: L_wrist}
+  right_forearm:
+    - {frame: right_elbow_pitch_link, radius: 0.08, offset: [0, 0, 0], desc: R_elbow}
+    - {frame: right_wrist_yaw_link, radius: 0.06, offset: [0, 0, 0], desc: R_forearm_upper}
+    - {frame: right_wrist_yaw_link, radius: 0.05, offset: [0, 0, 0.08], desc: R_forearm_lower}
+    - {frame: right_wrist_roll_link, radius: 0.05, offset: [0, 0, 0], desc: R_wrist}
+  left_hand:
+    - {frame: left_wrist_pitch_link, radius: 0.06, offset: [0.02, 0, 0], desc: L_hand}
+    - {frame: left_wrist_pitch_link, radius: 0.06, offset: [0.19, 0, 0], desc: L_gripper}
+  right_hand:
+    - {frame: right_wrist_pitch_link, radius: 0.06, offset: [0.02, 0, 0], desc: R_hand}
+    - {frame: right_wrist_pitch_link, radius: 0.06, offset: [0.19, 0, 0], desc: R_gripper}
+  head:
+    - {frame: head_yaw_link, radius: 0.07, offset: [0, 0, 0.05], desc: head_neck}
+    - {frame: head_pitch_link, radius: 0.11, offset: [-0.02, 0, 0.01], desc: head_rear}
+    - {frame: head_pitch_link, radius: 0.11, offset: [0.07, 0, 0.01], desc: head_front}
+  chest:
+    - {frame: body_link, radius: 0.12, offset: [0.05, 0, -0.12], desc: chest_lower}
+    - {frame: body_link, radius: 0.12, offset: [0.05, 0, 0.04], desc: chest_upper}
+    - {frame: body_link, radius: 0.10, offset: [0.10, -0.10, 0.02], desc: chest_front_right}
+    - {frame: body_link, radius: 0.10, offset: [0.10, 0.10, 0.02], desc: chest_front_left}
+  base:
+    # 底盘外壳
+    - {frame: base_link, radius: 0.16, offset: [-0.18, -0.18, 0.11], desc: base_rear_right}
+    - {frame: base_link, radius: 0.16, offset: [-0.18, 0.00, 0.11], desc: base_rear_center}
+    - {frame: base_link, radius: 0.16, offset: [-0.18, 0.18, 0.11], desc: base_rear_left}
+    - {frame: base_link, radius: 0.16, offset: [0.17, -0.18, 0.11], desc: base_front_right}
+    - {frame: base_link, radius: 0.16, offset: [0.17, 0.00, 0.11], desc: base_front_center}
+    - {frame: base_link, radius: 0.16, offset: [0.17, 0.18, 0.11], desc: base_front_left}
+    # 升降立柱也属于 base_link，避免手臂绕开外壳后撞到立柱。
+    - {frame: base_link, radius: 0.13, offset: [-0.04, 0, 0.38], desc: mast_1}
+    - {frame: base_link, radius: 0.13, offset: [-0.04, 0, 0.62], desc: mast_2}
+    - {frame: base_link, radius: 0.13, offset: [-0.04, 0, 0.86], desc: mast_3}
+    - {frame: base_link, radius: 0.13, offset: [-0.04, 0, 1.10], desc: mast_4}
+    - {frame: base_link, radius: 0.13, offset: [-0.04, 0, 1.34], desc: mast_5}
+    - {frame: base_link, radius: 0.13, offset: [-0.04, 0, 1.54], desc: mast_6}
+
+planes:
+  # 轮子最低点约为 base_link z=-0.063 m；手臂避让底盘时仍不得被推向地面。
+  ground: {frame: base_link, normal: [0, 0, 1], offset: -0.063}

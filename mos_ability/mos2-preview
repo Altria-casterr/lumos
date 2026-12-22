@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$(realpath "$0")")"
+source ./mos2-observation.env
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+exec "$ABILITY_PYTHON" -B - "$@" <<'PY'
+import argparse, json, os, sys
+from galaxea_r1pro import R1ProSDK, RobotProfile
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+from galaxea_r1pro.galaxea_r1pro_0.backends.mos_targets import TASKS
+roles = {"joint":"joint_control", "cartesian":"joint_eef_pose_control", "gripper":"gripper_controller"}
+p = argparse.ArgumentParser(prog="mos2-preview", description="Validate an Ability target without publishing it")
+p.add_argument("task", choices=list(TASKS))
+p.add_argument("payload", help="JSON object")
+a = p.parse_args()
+try:
+    profile = RobotProfile.load(os.environ["ROBOT_PROFILE_PATH"])
+    if profile.options.get("robot_type") != "lumos_mos2":
+        sys.exit("Expected MOS 2 profile")
+    inputs = json.loads(a.payload)
+    if not isinstance(inputs, dict):
+        sys.exit("Expected a JSON object")
+    inputs["preview"] = True
+    with R1ProSDK.open(profile) as sdk:
+        service = R1ProAbilityService(roles[TASKS[a.task][0]], sdk)
+        print(json.dumps(service.invoke(a.task, inputs), indent=2, allow_nan=False))
+except (KeyError, TypeError, RuntimeError, OSError, ValueError) as exc:
+    sys.exit(f"MOS preview failed: {exc}")
+PY

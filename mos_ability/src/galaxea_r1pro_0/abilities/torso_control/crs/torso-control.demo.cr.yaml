@@ -1,0 +1,21 @@
+kind: AtomAbility
+metadata:
+  name: torso-control-demo
+spec:
+  abilityName: TorsoControl.Demo
+  package: torso.control.demo
+  version: 1.0.0
+  position: localhost
+  config:
+    robotProfilePath: /opt/lumos/mos_sdk/src/galaxea_r1pro/configs/mos2-real.json
+  tasks:
+  - taskType: 0
+    taskName: set_body_height
+  - taskType: 1
+    taskName: move_body_height
+  - taskType: 2
+    taskName: GetExecution
+  - taskType: 3
+    taskName: StopExecution
+  autoStart: false
+  singleton: false

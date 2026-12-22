@@ -1,0 +1,169 @@
+abilityName: TorsoControl.Demo
+kind: AtomAbility
+schema:
+  config:
+    openAPIV3Schema:
+      description: 能力配置结构
+      properties:
+        robotProfilePath:
+          description: R1 Pro SDK profile 路径
+          type: string
+  debugOption:
+    openAPIV3Schema:
+      description: 调试选项结构，不会影响业务行为，只会留下额外的调试信息
+      properties:
+        logPictureWhenDetecting:
+          default: false
+          description: 如果是，则识别能力在运行时会将图片和识别结果保存到本地
+          type: bool
+      type: object
+tasks:
+- taskName: set_body_height
+  taskType: 0
+  abilityRole: torso_control
+  actionType: torso.set_body_height
+  summary: 躯干绝对高度，米
+  params:
+  - name: skip_if_stable
+    type: bool
+    description: 在控制锁内确认高度稳定到位时免发升降指令，默认关闭
+    optional: true
+  - name: height
+    type: float
+    description: 躯干绝对高度，米
+    optional: false
+  - name: speed_rate
+    type: float
+    description: 速度倍率 (0,1]，默认 0.3
+    optional: true
+  - name: tol
+    type: float
+    description: 到位容差，默认 0.005 米
+    optional: true
+  - name: timeout
+    type: float
+    description: 超时秒数，默认 15
+    optional: true
+  - name: preview
+    type: bool
+    description: 仅预览时传 true，不传执行 ID 和 execute
+    optional: true
+  - name: execute
+    type: bool
+    description: 执行必须显式传 true
+    optional: true
+  - name: invocation_id
+    type: string
+    description: 实际执行必填，实例内幂等
+    optional: true
+  schemaVersion: 2
+  returns:
+  - name: None
+    type: object
+    description: 预览或执行记录，终态 result 含 initial_height、target_height、actual_height、error（米）及
+      target_reached
+- taskName: move_body_height
+  taskType: 1
+  abilityRole: torso_control
+  actionType: torso.move_body_height
+  summary: 有符号升降量，米，向上为正
+  params:
+  - name: delta_height
+    type: float
+    description: 有符号升降量，米，向上为正
+    optional: false
+  - name: speed_rate
+    type: float
+    description: 速度倍率 (0,1]，默认 0.3
+    optional: true
+  - name: tol
+    type: float
+    description: 到位容差，默认 0.005 米
+    optional: true
+  - name: timeout
+    type: float
+    description: 超时秒数，默认 15
+    optional: true
+  - name: preview
+    type: bool
+    description: 仅预览时传 true，不传执行 ID 和 execute
+    optional: true
+  - name: execute
+    type: bool
+    description: 执行必须显式传 true
+    optional: true
+  - name: invocation_id
+    type: string
+    description: 实际执行必填，实例内幂等
+    optional: true
+  schemaVersion: 2
+  returns:
+  - name: None
+    type: object
+    description: 预览或执行记录，终态 result 含 initial_height、target_height、actual_height、error（米）及
+      target_reached
+- taskName: GetExecution
+  taskType: 2
+  summary: 查询本 Ability 启动的语义执行
+  params:
+  - name: invocation_id
+    type: string
+    optional: false
+    description: 调用 ID
+  returns:
+  - name: None
+    type: object
+    description: 输出为字典结构，示例 {"output":{"invocation_id":"t1","status":"running",...},"message":"查询执行记录"}
+    properties:
+      output:
+        type: object
+        description: 执行记录快照
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          status:
+            type: string
+            description: 执行状态（running/completed/failed/stopped/interrupted）
+          command_id:
+            type: string
+            description: 底层命令 ID
+          progress:
+            type: float
+            description: 执行进度
+      message:
+        type: string
+        description: 任务执行说明
+- taskName: StopExecution
+  taskType: 3
+  summary: 请求保持当前高度并核实反馈，未确认时检查现场
+  params:
+  - name: invocation_id
+    type: string
+    optional: false
+    description: 调用 ID
+  - name: reason
+    type: string
+    optional: true
+    description: 停止原因（可选，默认为 pilot stop）
+  returns:
+  - name: None
+    type: object
+    description: 输出为字典结构，示例 {"output":{"invocation_id":"t1","status":"stopped",...},"message":"停止底层命令"}
+    properties:
+      output:
+        type: object
+        description: 停止后的执行记录
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          status:
+            type: string
+            description: 执行状态（stopped/interrupted）
+          phase:
+            type: string
+            description: 停止阶段（held/stop_unconfirmed）
+      message:
+        type: string
+        description: 任务执行说明

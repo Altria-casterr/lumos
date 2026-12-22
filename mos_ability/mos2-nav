@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eu
+root="$(cd "$(dirname "$0")" && pwd)"
+source "$root/mos2-observation.env"
+export PYTHONPATH="$GALAXEA_SDK_SRC:$ABILITY_SRC${PYTHONPATH:+:$PYTHONPATH}"
+exec "$ABILITY_PYTHON" -B -m galaxea_r1pro_0.service.nav_cli "$@"
+

@@ -1,0 +1,79 @@
+{
+  "robot_id": "mos2-example",
+  "backend": "real",
+  "firmware_profile": "mos-sdk2-1.1.0",
+  "namespace": "mos2",
+  "options": {
+    "robot_type": "lumos_mos2",
+    "navigation_control": false,
+    "torso_control": false,
+    "cartesian_servo": false,
+    "ssh_host": "mos",
+    "ssh_binary": "ssh.exe",
+    "camera_topics": {
+      "left_arm": {
+        "rgb8": "/camera/left_arm_color",
+        "32FC1": "/camera/left_arm_depth"
+      },
+      "right_arm": {
+        "rgb8": "/camera/right_arm_color",
+        "32FC1": "/camera/right_arm_depth"
+      },
+      "body": {
+        "rgb8": "/camera/body_color",
+        "32FC1": "/camera/body_depth"
+      },
+      "head_left": {
+        "rgb8": "/camera/head_left_color"
+      },
+      "head_right": {
+        "rgb8": "/camera/head_right_color"
+      }
+    },
+    "p20": {
+      "gripper_rad": {
+        "left": [
+          0,
+          -1.5
+        ],
+        "right": [
+          0,
+          1.5
+        ]
+      },
+      "joint_min_rad": [
+        -2.74,
+        -0.05,
+        -2.95,
+        -2.44,
+        -2.75,
+        -1.82,
+        -1.54,
+        -2.74,
+        -3.13,
+        -2.95,
+        -2.44,
+        -2.75,
+        -1.82,
+        -1.54
+      ],
+      "joint_max_rad": [
+        2.74,
+        3.13,
+        2.95,
+        0.01,
+        2.75,
+        1.82,
+        1.54,
+        2.74,
+        0.05,
+        2.95,
+        0.01,
+        2.75,
+        1.82,
+        1.54
+      ],
+      "speed_rate": 0.1
+    }
+  }
+}

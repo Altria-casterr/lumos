@@ -1,0 +1,21 @@
+kind: AtomAbility
+metadata:
+  name: navigationg-demo
+spec:
+  abilityName: Navigationg.Demo
+  package: navigationg.demo
+  version: 1.0.1
+  position: localhost
+  config:
+    robotProfilePath: /opt/lumos/mos_sdk/src/galaxea_r1pro/configs/mos2-real.json
+  tasks:
+  - taskType: 0
+    taskName: execute_target
+  - taskType: 1
+    taskName: navigate_to_pose
+  - taskType: 2
+    taskName: GetExecution
+  - taskType: 3
+    taskName: StopExecution
+  autoStart: false
+  singleton: false

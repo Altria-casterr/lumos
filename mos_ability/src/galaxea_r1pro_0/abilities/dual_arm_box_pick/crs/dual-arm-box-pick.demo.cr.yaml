@@ -1,0 +1,15 @@
+kind: AtomAbility
+metadata:
+  name: dual-arm-box-pick-demo
+spec:
+  abilityName: DualArmBoxPick.Demo
+  package: dual.arm.box.pick.demo
+  version: 0.1.0
+  position: localhost
+  config: {}
+  tasks:
+  - {taskType: 0, taskName: plan_nearest_gray_box}
+  - {taskType: 1, taskName: GetExecution}
+  - {taskType: 2, taskName: StopExecution}
+  autoStart: false
+  singleton: false

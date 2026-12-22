@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Diagnostic only. Does not start any controller or publish any goals.
+set -eu
+cd "$(dirname "$(realpath "$0")")"
+source ./mos2-observation.env
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+exec "$ABILITY_PYTHON" -B - <<'PY'
+import os, json, time
+from datetime import datetime
+from tempfile import TemporaryDirectory
+from galaxea_r1pro import R1ProSDK,RobotProfile
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+
+profile = RobotProfile.load(os.environ["ROBOT_PROFILE_PATH"])
+if profile.options.get("robot_type") != "lumos_mos2":
+    raise SystemExit("Expected a MOS 2 profile")
+report = {"time":datetime.now().astimezone().isoformat(),"robot":profile.robot_id,
+          "observations":{}, "cameras":{}, "previews":{}, "errors":{}}
+obs, errors = report["observations"], report["errors"]
+
+def check(key, fn):
+    try:
+        return fn()
+    except Exception as exc:
+        errors[key]=str(exc)
+        return None
+
+def target(hand):
+    pose=obs['ee_pose_'+hand]['pose']
+    return {**{'target_'+key:val for key,val in pose['position'].items()},**pose['orientation']}
+
+def preview(role, task, **data):
+    result=R1ProAbilityService(role,sdk).invoke(task, dict(data,preview=True))
+    if result.get('executed') is not False or not result['serialized_bytes']:
+        raise RuntimeError('Unexpected preview response')
+    return result
+
+def verify_targets():
+    left,right=obs['joint_state_left'],obs['joint_state_right']
+    if not all((left,right,obs['ee_pose_left'],obs['ee_pose_right'])):
+        raise RuntimeError("Incomplete arm observations")
+    cases=[
+        ('joint_control','control_single_arm_joint',dict(semantic_flag=True,arm_side='left',position_m=left)),
+        ('joint_control','control_both_arms_joint',dict(semantic_flag=True,left_positions=left,right_positions=right)),
+        ('joint_eef_pose_control','control_single_arm',dict(axis='left',frame_id='body_link',_target_pose=target('left'))),
+        ('joint_eef_pose_control','control_both_arm',dict(frame_id='body_link',left_target_pose=target('left'),right_target_pose=target('right'))),
+        ('gripper_controller','HandleSingleGripper',dict(hand='left',position=obs['gripper_state_left'])),
+        ('gripper_controller','HandleBothGripper',dict(left_position=obs['gripper_state_left'],right_position=obs['gripper_state_right']))]
+    for role,task,data in cases:
+        report['previews'][task]=check(task, lambda: preview(role,task,**data))
+    j=report['previews']['control_single_arm_joint']['plan']['positions_rad'][7:]
+    p=report['previews']['control_single_arm']['plan']['targets']['right']
+    if max(abs(a-b) for a,b in zip(j,right)) > .005:
+        raise RuntimeError("Other arm joint feedback changed")
+    q=target('right')
+    if max(abs(a-q['target_'+k]) for a,k in zip(p['position'],'xyz')) > .005:
+        raise RuntimeError("Other TCP position changed")
+    if abs(sum(a*q[k] for a,k in zip(p['orientation'],'xyzw'))) < .9999:
+        raise RuntimeError("Other TCP rotation changed")
+    return True
+
+def camera(name):
+    result=service.invoke('capture_rgbd',dict(sensor_id=name,axis='rgb' if name.startswith('head') else 'both'))
+    frames=result["observations"]
+    first=frames[0]["value"]
+    return dict(width=first["width"],height=first["height"],time=first["observed_at"],
+                encodings=[f['encoding'] for f in frames])
+
+with TemporaryDirectory() as d, R1ProSDK.open(profile,'RobotObservation.Demo') as sdk:
+    os.environ["SEMANTIC_ABILITY_ARTIFACT_ROOT"]=d
+    service=R1ProAbilityService("robot_observation",sdk)
+    time.sleep(1.2)
+    topics=sdk._backend.client.request('topics')
+    if '/sdk/status' in topics:
+        for key in ('torso_status','joint_state_left','joint_state_right','ee_pose_left','ee_pose_right',
+                    'gripper_state_left','gripper_state_right'):
+            action='get_robot_state' if key=='torso_status' else 'get_sensors_state'
+            obs[key]=check(key,lambda:service.invoke(action,dict(observation=key))['observations'][0]['data'])
+        state = obs.get('torso_status') or {}
+        if state.get('is_emergency_stopped',True) or state.get('soft_stop_state') or state.get('collision_detected') or any(state.get('motor_errors',[])) or state.get('communication_timeouts'):
+            errors['status']='Stop, fault, or missing state. Preview skipped.'
+        else:
+            report['other_arm_matches_feedback']=check('targets',verify_targets)
+    else:
+        errors['status']='No /sdk/status. Check mos_sdk_ros_interface.'
+    for name in ('body','left_arm','right_arm','head_left','head_right'):
+        report["cameras"][name]=check(name,lambda:camera(name))
+print(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+raise SystemExit(1 if errors else 0)
+PY

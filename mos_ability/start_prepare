@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# Low-speed MOS2 helper script to open both grippers to 100% first,
+# then move both arms to the standard start posture:
+# left = right = [0.70, 0.0, 0.0, -1.90, 0.0, 0.0, 0.0] rad.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+source ./mos2-observation.env
+export PYTHONPATH="$ABILITY_SRC:$GALAXEA_SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+read -r -d '' PY_SCRIPT <<'PY' || true
+import argparse
+from dataclasses import replace
+import json
+import math
+import os
+import time
+from uuid import uuid4
+
+from galaxea_r1pro import R1ProSDK, RobotProfile
+from galaxea_r1pro_0.service.ability_service import R1ProAbilityService
+
+TARGET_LEFT = [0.70, 0.0, 0.0, -1.90, 0.0, 0.0, 0.0]
+TARGET_RIGHT = [0.70, 0.0, 0.0, -1.90, 0.0, 0.0, 0.0]
+JOINT_VEL_LIMITS = (3.0, 3.0, 3.0, 6.0, 3.0, 3.0, 3.0) * 2
+
+
+def fmt_vec(values: list[float], digits: int = 3) -> str:
+    return "[" + ", ".join(f"{v:+.{digits}f}" for v in values) + "]"
+
+
+def build_segments(q_now: list[float], max_step_rad: float) -> list[tuple[str, list[float], list[float]]]:
+    target_14 = TARGET_LEFT + TARGET_RIGHT
+    max_delta = max(abs(a - b) for a, b in zip(q_now, target_14))
+    n = max(1, math.ceil(max_delta / max_step_rad))
+    segs = []
+    for i in range(1, n + 1):
+        frac = i / n
+        if i < n:
+            left = [a + (b - a) * frac for a, b in zip(q_now[:7], TARGET_LEFT)]
+            right = [a + (b - a) * frac for a, b in zip(q_now[7:], TARGET_RIGHT)]
+            name = f"start_prepare_seg{i}/{n}"
+        else:
+            left, right = list(TARGET_LEFT), list(TARGET_RIGHT)
+            name = "start_prepare"
+        segs.append((name, left, right))
+    return segs
+
+
+def run_step(service: R1ProAbilityService, task: str, label: str, params: dict) -> dict:
+    key = uuid4().hex
+    t0 = time.monotonic()
+    rec = service.invoke(task, dict(params, execute=True, invocation_id=key))
+    try:
+        while rec.get("status") == "running":
+            elapsed = time.monotonic() - t0
+            fb = (rec.get("feedback") or [{}])[-1]
+            phase = fb.get("phase", "running")
+            print(f"\r  [运行中] {label} | {elapsed:5.1f}s | {phase}   ", end="", flush=True)
+            time.sleep(0.2)
+            rec = service.invoke("GetExecution", dict(invocation_id=key))
+    except KeyboardInterrupt:
+        print(f"\n  [中断] 收到 Ctrl+C，正在请求停止 {label} ...", flush=True)
+        stop_rec = service.invoke("StopExecution", dict(invocation_id=key, reason="operator Ctrl+C"))
+        print(f"  [停止结果] status={stop_rec.get('status')} error={stop_rec.get('error')}")
+        print("  请先现场检查机器人及急停/软停状态。")
+        raise SystemExit(130)
+    print()
+    return rec
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="先张开双爪至 100%，再低速将 MOS2 双臂移动至标准起始准备姿态 [0.70, 0, 0, -1.90, 0, 0, 0]"
+    )
+    parser.add_argument(
+        "--speed-rate", type=float, default=0.05,
+        help="关节规划速度倍率，范围 (0, 0.15]，默认 0.05",
+    )
+    parser.add_argument(
+        "--max-step-rad", type=float, default=1.2,
+        help="单段最大单轴位移（rad），超出时自动拆段防 18 s 超时，默认 1.2",
+    )
+    parser.add_argument(
+        "--skip-gripper", action="store_true",
+        help="跳过夹爪张开步骤，仅移动双臂",
+    )
+    parser.add_argument(
+        "-y", "--yes", action="store_true",
+        help="跳过启动前确认提示，直接低速执行",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="只读模式：仅检查当前状态并做 preflight，不下发任何运动",
+    )
+    args = parser.parse_args()
+
+    if not math.isfinite(args.speed_rate) or not (0.0 < args.speed_rate <= 0.15):
+        raise SystemExit("--speed-rate 必须在 (0, 0.15] 范围内")
+    if not math.isfinite(args.max_step_rad) or not (0.2 <= args.max_step_rad <= 2.5):
+        raise SystemExit("--max-step-rad 必须在 [0.2, 2.5] 范围内")
+
+    base_profile = RobotProfile.load(os.environ["ROBOT_PROFILE_PATH"])
+    if base_profile.options.get("robot_type") != "lumos_mos2":
+        raise SystemExit("当前 ROBOT_PROFILE_PATH 不是 lumos_mos2 配置")
+
+    if args.dry_run:
+        profile = base_profile
+    else:
+        opts = dict(base_profile.options, arm_planning=True, allow_mode_switch=True)
+        if not args.skip_gripper:
+            opts["gripper_control"] = True
+        profile = replace(base_profile, options=opts)
+
+    with R1ProSDK.open(profile, "DualArmBoxPick.StartPrepare") as sdk:
+        snap = sdk.state.snapshot()
+        q_now = list(snap.joints.positions_rad)
+        g_l = float(sdk.sensors.get_gripper_state("left").output["data"])
+        g_r = float(sdk.sensors.get_gripper_state("right").output["data"])
+        target_14 = TARGET_LEFT + TARGET_RIGHT
+        max_diff = max(abs(a - b) for a, b in zip(q_now, target_14))
+
+        print("=" * 68)
+        print(f"当前 mode: {snap.mode}")
+        print(f"当前左臂: {fmt_vec(q_now[:7])}")
+        print(f"当前右臂: {fmt_vec(q_now[7:])}")
+        print(f"当前夹爪: 左={g_l:.1f}%  右={g_r:.1f}%")
+        print(f"目标左臂: {fmt_vec(TARGET_LEFT)}")
+        print(f"目标右臂: {fmt_vec(TARGET_RIGHT)}")
+        print(f"最大关节差: {max_diff:.4f} rad | speed_rate={args.speed_rate} | dry_run={args.dry_run}")
+        print("=" * 68)
+
+        if max_diff <= 0.01:
+            print("双臂已在目标起始准备姿态（最大偏差 <= 0.01 rad），无需移动手臂。")
+            segments = []
+        else:
+            segments = build_segments(q_now, args.max_step_rad)
+            print(f"计划手臂分段（共 {len(segments)} 段）：")
+            prev = q_now
+            for idx, (name, left, right) in enumerate(segments, 1):
+                t14 = left + right
+                est_s = max(abs(a - b) / (v * args.speed_rate) for a, b, v in zip(prev, t14, JOINT_VEL_LIMITS)) + 1.5
+                print(f"  [{idx}/{len(segments)}] {name} | 预计 ~{est_s:.1f}s")
+                print(f"      L={fmt_vec(left)}")
+                print(f"      R={fmt_vec(right)}")
+                prev = t14
+
+            first_name, first_l, first_r = segments[0]
+            pre = sdk.preflight_arm("control_both_arms_joint", dict(
+                semantic_flag=True,
+                left_positions=first_l,
+                right_positions=first_r,
+                speed_rate=args.speed_rate,
+                expected_positions=q_now,
+            ))
+            print(f"[手臂预检通过] {first_name}: mode={pre.get('mode')} -> required_mode={pre.get('required_mode')} | seq={pre.get('sequence')}")
+
+        gripper_steps: list[tuple[str, float, float]] = []
+        if not args.skip_gripper:
+            if g_l >= 95.0 and g_r >= 95.0:
+                print("双爪已处于全开状态（>= 95%），无需操作夹爪。")
+            else:
+                gripper_steps.append(("gripper_open (100%)", 100.0, 100.0))
+                print("计划夹爪步骤：gripper_open (100%)")
+                g_pre = sdk.preflight_gripper("HandleBothGripper", dict(
+                    left_position=100, right_position=100, tol=5, timeout=8.0,
+                ))
+                print(f"[夹爪预检通过] state={g_pre.get('state')} topics={g_pre.get('topics')}")
+
+        if args.dry_run:
+            print("[dry-run] 只读预检完成，未发送任何运动指令。")
+            return 0
+
+        if not args.yes and (segments or gripper_steps):
+            print("[安全提醒] 请确认手臂及夹爪指间已清场且有人手持急停值守。")
+            try:
+                ans = input("确认执行？输入 y 继续 / 其他退出 [y/q]: ").strip().lower()
+            except EOFError:
+                ans = "q"
+            if ans != "y":
+                print("已取消执行。")
+                return 0
+
+        if gripper_steps:
+            grip_svc = R1ProAbilityService("gripper_controller", sdk)
+            for idx, (label, left_pos, right_pos) in enumerate(gripper_steps, 1):
+                print(f"\n[执行夹爪 {idx}/{len(gripper_steps)}] {label} ...")
+                rec = run_step(grip_svc, "HandleBothGripper", label, dict(
+                    left_position=left_pos, right_position=right_pos, tol=5, timeout=8.0,
+                ))
+                res = rec.get("result") or {}
+                g_info = res.get("grippers") or {}
+                l_act = (g_info.get("left") or {}).get("opening_percent")
+                r_act = (g_info.get("right") or {}).get("opening_percent")
+                print(
+                    f"  [结果] {label}: status={rec.get('status')} | "
+                    f"L={l_act}% R={r_act}% | error={rec.get('error')}"
+                )
+                if rec.get("status") != "completed":
+                    print(json.dumps(rec, indent=2, ensure_ascii=False))
+                    return 1
+
+        if segments:
+            joint_svc = R1ProAbilityService("joint_control", sdk)
+            for idx, (name, left, right) in enumerate(segments, 1):
+                cur = list(sdk.state.snapshot().joints.positions_rad)
+                print(f"\n[执行手臂 {idx}/{len(segments)}] {name} ...")
+                rec = run_step(joint_svc, "control_both_arms_joint", name, dict(
+                    semantic_flag=True,
+                    left_positions=left,
+                    right_positions=right,
+                    speed_rate=args.speed_rate,
+                    expected_positions=cur,
+                ))
+                status = rec.get("status")
+                res = rec.get("result") or {}
+                print(f"  [结果] {name}: status={status} | elapsed={res.get('elapsed', float('nan')):.2f}s | error={rec.get('error')}")
+                if status != "completed":
+                    print(json.dumps(rec, indent=2, ensure_ascii=False))
+                    return 1
+
+        after = list(sdk.state.snapshot().joints.positions_rad)
+        tcp_l = sdk.sensors.get_ee_pose("left").output["data"]["pose"]["position"]
+        tcp_r = sdk.sensors.get_ee_pose("right").output["data"]["pose"]["position"]
+        g_l_end = float(sdk.sensors.get_gripper_state("left").output["data"])
+        g_r_end = float(sdk.sensors.get_gripper_state("right").output["data"])
+        print("\n" + "=" * 68)
+        print("start_prepare 完成：")
+        print(f"  实测左臂: {fmt_vec(after[:7])}")
+        print(f"  实测右臂: {fmt_vec(after[7:])}")
+        print(
+            f"  实测 TCP: L=({tcp_l['x']:+.3f}, {tcp_l['y']:+.3f}, {tcp_l['z']:+.3f})  "
+            f"R=({tcp_r['x']:+.3f}, {tcp_r['y']:+.3f}, {tcp_r['z']:+.3f})"
+        )
+        print(f"  实测夹爪: 左={g_l_end:.1f}%  右={g_r_end:.1f}%")
+        print("=" * 68)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PY
+exec "$ABILITY_PYTHON" -u -c "$PY_SCRIPT" "$@"

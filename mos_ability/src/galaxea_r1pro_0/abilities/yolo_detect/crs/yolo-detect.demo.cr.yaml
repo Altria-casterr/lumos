@@ -1,0 +1,26 @@
+kind: AtomAbility
+metadata:
+  name: yolo-detect-demo
+spec:
+  abilityName: YoloDetect.Demo
+  package: yolo.detect.demo
+  version: 1.0.0
+  position: localhost
+  config:
+    robotProfilePath: /opt/lumos/mos_ability/src/galaxea_r1pro_0/config/r1pro-real-yolo.json
+    modelRegistryPath: /opt/lumos/mos_ability/src/galaxea_r1pro_0/config/models.local.json
+  tasks:
+  - taskType: 0
+    taskName: generate_point_cloud
+  - taskType: 1
+    taskName: yolo_detect
+  - taskType: 2
+    taskName: match_target
+  - taskType: 3
+    taskName: estimate_object_pose
+  - taskType: 4
+    taskName: GetExecution
+  - taskType: 5
+    taskName: StopExecution
+  autoStart: false
+  singleton: false

@@ -1,0 +1,238 @@
+abilityName: Navigationg.Demo
+kind: AtomAbility
+schema:
+  config:
+    openAPIV3Schema:
+      description: 能力配置结构
+      properties:
+        robotProfilePath:
+          description: R1 Pro SDK profile 路径
+          type: string
+tasks:
+- taskName: execute_target
+  taskType: 0
+  abilityRole: navigationg
+  actionType: navigation.execute_target
+  schemaVersion: 2
+  summary: 按当前地图中的目标名称导航
+  params:
+  - name: target_name
+    type: string
+    optional: false
+    description: 当前地图 target_goals.yaml 中的目标名称
+  - name: motion_type
+    type: int
+    optional: true
+    description: 0 对齐 X（默认）、1 对齐 Y、2 对齐偏航角，仅 P2P 生效
+  - name: timeout
+    type: float
+    optional: true
+    description: 执行超时秒数，超时后请求取消
+  - name: preview
+    type: bool
+    optional: true
+    description: 传 true 仅校验参数，预览时不传 execute 和 invocation_id
+  - name: execute
+    type: bool
+    optional: true
+    description: 实际执行必须显式传 true
+  - name: invocation_id
+    type: string
+    optional: true
+    description: 实际执行必填，供幂等、查询与取消使用
+  returns:
+  - name: None
+    type: object
+    description: 输出为执行记录字典，示例 {"invocation_id":"n1","task_name":"execute_target","status":"running","command_id":"..."}
+    properties:
+      output:
+        type: object
+        description: 执行记录快照
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          task_name:
+            type: string
+            description: 任务名
+          status:
+            type: string
+            description: 执行状态（running/completed/failed/stopped/interrupted）
+          progress:
+            type: float
+            description: 执行进度
+          phase:
+            type: string
+            description: 当前阶段
+          command_id:
+            type: string
+            description: 底层命令 ID
+          result:
+            type: object
+            description: 命令结果
+          error:
+            type: object
+            description: 错误信息（失败时）
+      message:
+        type: string
+        description: 任务执行说明
+- taskName: navigate_to_pose
+  taskType: 1
+  abilityRole: navigationg
+  actionType: navigation.navigate_to_pose
+  schemaVersion: 2
+  summary: 按地图坐标 (x, y, yaw) 通过 /goal_pose 定点导航并复核精度
+  params:
+  - name: x
+    type: float
+    optional: false
+    description: map 坐标系下目标 X 坐标（米）
+  - name: y
+    type: float
+    optional: false
+    description: map 坐标系下目标 Y 坐标（米）
+  - name: yaw_deg
+    type: float
+    optional: true
+    description: map 坐标系下目标朝向角（度，默认 0，与 yaw_rad 二选一）
+  - name: yaw_rad
+    type: float
+    optional: true
+    description: map 坐标系下目标朝向角（弧度，与 yaw_deg 二选一）
+  - name: xy_tol
+    type: float
+    optional: true
+    description: 到位复核位置误差容差（米，默认 0.03）
+  - name: yaw_tol_deg
+    type: float
+    optional: true
+    description: 到位复核朝向误差容差（度，默认 10.0）
+  - name: min_confidence
+    type: float
+    optional: true
+    description: 最低定位置信度百分比（默认 0.0）
+  - name: force_nav
+    type: bool
+    optional: true
+    description: 已在容差内时是否仍强制发布 /goal_pose（默认 false）
+  - name: frame_id
+    type: string
+    optional: true
+    description: 坐标系名称，目前仅支持 map
+  - name: timeout
+    type: float
+    optional: true
+    description: 执行超时秒数（默认 120），超时后发布 /interrupt_sign 取消
+  - name: preview
+    type: bool
+    optional: true
+    description: 传 true 仅校验参数，预览时不传 execute 和 invocation_id
+  - name: execute
+    type: bool
+    optional: true
+    description: 实际执行必须显式传 true
+  - name: invocation_id
+    type: string
+    optional: true
+    description: 实际执行必填，供幂等、查询与取消使用
+  returns:
+  - name: None
+    type: object
+    description: 输出为执行记录字典，示例 {"invocation_id":"n2","task_name":"navigate_to_pose","status":"running","command_id":"..."}
+    properties:
+      output:
+        type: object
+        description: 执行记录快照
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          task_name:
+            type: string
+            description: 任务名
+          status:
+            type: string
+            description: 执行状态（running/completed/failed/stopped/interrupted）
+          progress:
+            type: float
+            description: 执行进度
+          phase:
+            type: string
+            description: 当前阶段
+          command_id:
+            type: string
+            description: 底层命令 ID
+          result:
+            type: object
+            description: 命令结果
+          error:
+            type: object
+            description: 错误信息（失败时）
+      message:
+        type: string
+        description: 任务执行说明
+- taskName: GetExecution
+  taskType: 2
+  summary: 查询本 Ability 启动的语义执行
+  params:
+  - name: invocation_id
+    type: string
+    optional: false
+    description: 调用 ID
+  returns:
+  - name: None
+    type: object
+    description: 输出为字典结构，示例 {"output":{"invocation_id":"n1","status":"running",...},"message":"查询执行记录"}
+    properties:
+      output:
+        type: object
+        description: 执行记录快照
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          status:
+            type: string
+            description: 执行状态（running/completed/failed/stopped/interrupted）
+          command_id:
+            type: string
+            description: 底层命令 ID
+          progress:
+            type: float
+            description: 执行进度
+      message:
+        type: string
+        description: 任务执行说明
+- taskName: StopExecution
+  taskType: 3
+  summary: 取消本次导航并查询终态
+  params:
+  - name: invocation_id
+    type: string
+    optional: false
+    description: 调用 ID
+  - name: reason
+    type: string
+    optional: true
+    description: 停止原因（可选，默认为 pilot stop）
+  returns:
+  - name: None
+    type: object
+    description: 输出为字典结构，示例 {"output":{"invocation_id":"n1","status":"stopped",...},"message":"停止底层命令"}
+    properties:
+      output:
+        type: object
+        description: 停止后的执行记录
+        properties:
+          invocation_id:
+            type: string
+            description: 调用 ID
+          status:
+            type: string
+            description: 执行状态（stopped/interrupted）
+          phase:
+            type: string
+            description: 停止阶段（cancelled/stop_pending/unknown）
+      message:
+        type: string
+        description: 任务执行说明

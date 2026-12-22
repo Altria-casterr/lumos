@@ -1,0 +1,869 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="MOS_P20_URDF">
+
+  <!-- 底盘、轮子 -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.070803136 0.0040587105 0.39888817" rpy="0 0 0" />
+      <mass value="269.31232" />
+      <inertia ixx="64.190832" ixy="0.027104773" ixz="-2.1416271" iyy="65.084532" iyz="-0.42995424" izz="10.423211" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/base_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_front_steering_link">
+    <inertial>
+      <origin xyz="-3.28212014687745E-05 -0.00388478774789591 0.0410369726035718" rpy="0 0 0" />
+      <mass value="0.917887739378122" />
+      <inertia ixx="0.000900021519506593" ixy="-4.62100903835639E-07" ixz="-3.20439014324561E-06" iyy="0.00135135091398366" iyz="-6.41095748166457E-05" izz="0.000977754696626168" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_front_steering_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_front_steering_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_front_steering_joint" type="fixed">
+    <origin xyz="0.248 0.248 0.002" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="left_front_steering_link" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="left_front_wheel_link">
+    <inertial>
+      <origin xyz="3.36439214931872E-07 6.50791677769824E-08 4.97380639279121E-11" rpy="0 0 0" />
+      <mass value="0.0573438290187421" />
+      <inertia ixx="0.000116098143134712" ixy="-2.31516666087241E-10" ixz="-1.7704874665849E-13" iyy="0.000224003627116817" iyz="-3.42274436216777E-14" izz="0.000116099340703722" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_front_wheel_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_front_wheel_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_front_wheel_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <parent link="left_front_steering_link" />
+    <child link="left_front_wheel_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="left_rear_steering_link">
+    <inertial>
+      <origin xyz="-3.28214447195552E-05 -0.00388478779260867 0.0410369726194543" rpy="0 0 0" />
+      <mass value="0.917887742100523" />
+      <inertia ixx="0.000900021509134639" ixy="-4.62099004069971E-07" ixz="-3.20438819998859E-06" iyy="0.00135135091564812" iyz="-6.41095752665765E-05" izz="0.00097775470961571" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_rear_steering_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_rear_steering_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_rear_steering_joint" type="fixed">
+    <origin xyz="-0.248 0.248 0.002" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="left_rear_steering_link" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="left_rear_wheel_link">
+    <inertial>
+      <origin xyz="3.36439214876361E-07 6.50791677769824E-08 4.97380582900608E-11" rpy="0 0 0" />
+      <mass value="0.0573438290187421" />
+      <inertia ixx="0.000116098143134712" ixy="-2.3151666608724E-10" ixz="-1.77048746658275E-13" iyy="0.000224003627116817" iyz="-3.42274436245834E-14" izz="0.000116099340703722" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_rear_wheel_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_rear_wheel_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_rear_wheel_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <parent link="left_rear_steering_link" />
+    <child link="left_rear_wheel_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="right_front_steering_link">
+    <inertial>
+      <origin xyz="-3.2821192862631E-05 -0.00388478773039386 0.0410369726873646" rpy="0 0 0" />
+      <mass value="0.917887740129592" />
+      <inertia ixx="0.000900021519879494" ixy="-4.62101055794157E-07" ixz="-3.2043901770737E-06" iyy="0.00135135091415174" iyz="-6.41095748928085E-05" izz="0.000977754697116283" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_front_steering_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_front_steering_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_front_steering_joint" type="fixed">
+    <origin xyz="0.248 -0.248 0.002" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="right_front_steering_link" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="right_front_wheel_link">
+    <inertial>
+      <origin xyz="3.36439214931872E-07 6.50791677492268E-08 4.97380530858904E-11" rpy="0 0 0" />
+      <mass value="0.057343829018742" />
+      <inertia ixx="0.000116098143134712" ixy="-2.31516666087317E-10" ixz="-1.77048746663121E-13" iyy="0.000224003627116817" iyz="-3.42274439218515E-14" izz="0.000116099340703722" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_front_wheel_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_front_wheel_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_front_wheel_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <parent link="right_front_steering_link" />
+    <child link="right_front_wheel_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="right_rear_steering_link">
+    <inertial>
+      <origin xyz="-3.28214466214227E-05 -0.00388478780709084 0.0410369725585274" rpy="0 0 0" />
+      <mass value="0.917887741594521" />
+      <inertia ixx="0.000900021508840382" ixy="-4.62098946783328E-07" ixz="-3.20438818181141E-06" iyy="0.00135135091563024" iyz="-6.41095752071147E-05" izz="0.000977754709329781" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_rear_steering_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_rear_steering_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_rear_steering_joint" type="fixed">
+    <origin xyz="-0.248 -0.248 0.002" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="right_rear_steering_link" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="right_rear_wheel_link">
+    <inertial>
+      <origin xyz="3.36439214904116E-07 6.50791677492268E-08 4.973803790706E-11" rpy="0 0 0" />
+      <mass value="0.0573438290187421" />
+      <inertia ixx="0.000116098143134712" ixy="-2.31516666087329E-10" ixz="-1.77048746626933E-13" iyy="0.000224003627116817" iyz="-3.42274339608156E-14" izz="0.000116099340703722" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_rear_wheel_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_rear_wheel_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_rear_wheel_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <parent link="right_rear_steering_link" />
+    <child link="right_rear_wheel_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-3.14" upper="3.14" effort="0" velocity="0" />
+  </joint>
+
+  <!-- 胸部 头部-->
+  <link name="body_link">
+    <inertial>
+      <origin xyz="0.027940027 -0.00029736379 0.0079415789" rpy="0 0 0" />
+      <mass value="16.505689" />
+      <inertia ixx="0.26611417" ixy="0.00038272604" ixz="-0.016635298" iyy="0.20500228" iyz="-0.0003498637" izz="0.20154817" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/body_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/body_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="body_joint" type="prismatic">
+    <!-- <origin xyz="-0.158 0 -1.4448" rpy="0 0 0" /> -->
+    <origin xyz="-0.158 0 -0.9448" rpy="0 0 0" />
+    <parent link="body_link" />
+    <child link="base_link" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-0.3" upper="0.5" effort="0" velocity="0" />
+  </joint>
+  <link name="head_yaw_link">
+    <inertial>
+      <origin xyz="0.016973 0.000026637 0.075577" rpy="0 0 0" />
+      <mass value="0.084912" />
+      <inertia ixx="0.00012558" ixy="-0.0000039292" ixz="-0.000012529" iyy="0.000131" iyz="-0.0000040939" izz="0.00014532" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/head_yaw_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/head_yaw_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="head_yaw_joint" type="revolute">
+    <origin xyz="0.071038 0.00002859 0.12541" rpy="-0.00028811 0.086028 -0.000024755" />
+    <parent link="body_link" />
+    <child link="head_yaw_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.5708" upper="1.5708" effort="0" velocity="0" />
+  </joint>
+  <link name="head_pitch_link">
+    <inertial>
+      <origin xyz="0.038281 0.000071976 0.014166" rpy="0 0 0" />
+      <mass value="0.41312" />
+      <inertia ixx="0.00094036" ixy="-0.0000030229" ixz="0.000017003" iyy="0.00088903" iyz="0.00000021003" izz="0.0015115" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/head_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/head_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="head_pitch_joint" type="revolute">
+    <origin xyz="0.043309 -0.00069715 0.11493" rpy="0.00048977 0.67438 0.00033881" />
+    <parent link="head_yaw_link" />
+    <child link="head_pitch_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-0.671952" upper="0.034907" effort="0" velocity="0" />
+  </joint>
+  <!-- 相机1 -->
+  <link name="head_camera_link">
+  </link>
+  <joint name="head_camera_joint" type="fixed">
+    <!-- <origin rpy="-1.5708 0 -1.5708" xyz="0.08 0 0"/> -->
+    <origin xyz="0.09882 -0.011209 -0.0042222" rpy="-1.7945 -0.00027178 -1.5711" />
+    <parent link="head_pitch_link" />
+    <child link="head_camera_link" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <!-- 相机4 -->
+  <link name="body_camera_link">
+  </link>
+  <joint name="body_camera_joint" type="fixed">
+    <origin xyz="0.0991111475433 -0.023555454062 0.00779920831872" rpy="-1.84691776029 0.00941130736088 -1.5407123811" />
+    <parent link="head_pitch_link" />
+    <child link="body_camera_link" />
+    <axis xyz="0 0 0" />
+  </joint>
+
+  <!-- 左臂 -->
+  <link name="left_shoulder_pitch_link">
+    <inertial>
+      <origin xyz="0.00044377072 0.086925208 0.00029773263" rpy="0 0 0" />
+      <mass value="5.2019368" />
+      <inertia ixx="0.026238182" ixy="-0.000093859836" ixz="-0.00031468268" iyy="0.009876796" iyz="0.000074128782" izz="0.024383601" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_shoulder_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_shoulder_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_shoulder_pitch_joint" type="revolute">
+    <origin xyz="0.03450600000000295 0.12878000000000375 -2.4146284027999924e-14" rpy="-3.902939090401706e-15 -2.3244971951076743e-15 -0.26179999999998854" />
+    <parent link="body_link" />
+    <child link="left_shoulder_pitch_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2.75" upper="2.75" effort="0" velocity="0" />
+  </joint>
+  <link name="left_shoulder_roll_link">
+    <inertial>
+      <origin xyz="0.0028887974 -0.000011100898 -0.11680628" rpy="0 0 0" />
+      <mass value="3.295454" />
+      <inertia ixx="0.015959611" ixy="0.000018048739" ixz="-0.0010748709" iyy="0.016846629" iyz="0.0000018047124" izz="0.0077579538" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_shoulder_roll_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_shoulder_roll_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_shoulder_roll_joint" type="revolute">
+    <origin xyz="0.0009474421623258848 0.1478800000000046 -0.01684274636219403" rpy="0.014670866494296551 2.7324173472196895e-05 -0.0017246943215267904" />
+    <parent link="left_shoulder_pitch_link" />
+    <child link="left_shoulder_roll_link" />
+    <axis xyz="1 0 0" />
+    <limit lower="0" upper="3.14" effort="0" velocity="0" />
+  </joint>
+  <link name="left_shoulder_yaw_link">
+    <inertial>
+      <origin xyz="0.010249139 -0.000649627 -0.17983893" rpy="0 0 0" />
+      <mass value="3.9514875" />
+      <inertia ixx="0.02867396" ixy="0.0000068455934" ixz="0.0016725856" iyy="0.030993772" iyz="-0.00011360937" izz="0.0064330127" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_shoulder_yaw_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_shoulder_yaw_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_shoulder_yaw_joint" type="revolute">
+    <origin xyz="0.0010679207884368598 -0.004048099249063222 -0.16422143306888523" rpy="0.021199840443674692 0.01966667156658877 0.26548254123523435" />
+    <parent link="left_shoulder_roll_link" />
+    <child link="left_shoulder_yaw_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.96" upper="2.96" effort="0" velocity="0" />
+  </joint>
+  <link name="left_elbow_pitch_link">
+    <inertial>
+      <origin xyz="-0.025220718 -0.0018909037 -0.11007999" rpy="0 0 0" />
+      <mass value="2.2347303" />
+      <inertia ixx="0.015119665" ixy="0.000084257094" ixz="-0.0015979573" iyy="0.014981745" iyz="0.00043411524" izz="0.0050986651" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_elbow_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_elbow_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_elbow_pitch_joint" type="revolute">
+    <origin xyz="0.012833794865493565 -0.001019346880443505 -0.2201365604835371" rpy="-0.005066874045837479 -0.027171535741522344 0.0034977136162455515" />
+    <parent link="left_shoulder_yaw_link" />
+    <child link="left_elbow_pitch_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2.44" upper="0.69" effort="0" velocity="0" />
+  </joint>
+  <link name="left_wrist_yaw_link">
+    <inertial>
+      <origin xyz="0.0034062553 -0.00000088807566 -0.052900973" rpy="0 0 0" />
+      <mass value="0.36562938" />
+      <inertia ixx="0.00061777587" ixy="-0.00000001898301" ixz="0.000017840113" iyy="0.00094201818" iyz="-0.000000024651014" izz="0.00059485308" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_wrist_yaw_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_wrist_yaw_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_wrist_yaw_joint" type="revolute">
+    <origin xyz="-0.02850934577087058 -0.001051877771535984 -0.19216572411795277" rpy="0.012130399608073252 -0.026246675555684974 -0.0006332793020202673" />
+    <parent link="left_elbow_pitch_link" />
+    <child link="left_wrist_yaw_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.76" upper="2.76" effort="0" velocity="0" />
+  </joint>
+  <link name="left_wrist_roll_link">
+    <inertial>
+      <origin xyz="0.0013640544 -0.0013361784 -0.043122487" rpy="0 0 0" />
+      <mass value="1.9937352" />
+      <inertia ixx="0.0050898515" ixy="-0.000021543182" ixz="-0.000092460795" iyy="0.0050695622" iyz="-0.000090338198" izz="0.0016692031" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_wrist_roll_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_wrist_roll_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_wrist_roll_joint" type="revolute">
+    <origin xyz="-0.0005629640829439876 0.00014254151898333188 -0.09528433263671113" rpy="-0.023440867447218842 0.004365062969387005 -0.0006335092524170255" />
+    <parent link="left_wrist_yaw_link" />
+    <child link="left_wrist_roll_link" />
+    <axis xyz="1 0 0" />
+    <limit lower="-1.83" upper="1.83" effort="0" velocity="0" />
+  </joint>
+  <link name="left_wrist_pitch_link">
+    <inertial>
+      <origin xyz="-0.0005062607 -0.0037886367 -0.040402789" rpy="0 0 0" />
+      <mass value="0.32854969" />
+      <inertia ixx="0.00075343997" ixy="0.00000054465441" ixz="-0.0000050660986" iyy="0.00049479172" iyz="0.0000019318171" izz="0.0005553659" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.570796327 0 -1.570796327" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_wrist_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.570796327 0 -1.570796327" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/left_wrist_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_wrist_pitch_joint" type="revolute">
+    <origin xyz="-0.0005661808717297738 0.003007400450249521 -0.08663208369134257" rpy="-1.5698127119766918 1.5702119484990316 -0.0009974660921648055" />
+    <parent link="left_wrist_roll_link" />
+    <child link="left_wrist_pitch_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.57" upper="1.57" effort="0" velocity="0" />
+  </joint>
+  <!-- 左虚拟夹爪 -->
+  <link name="left_gripper_link">
+    <visual>
+      <origin rpy="0 1.5708 0" xyz="0 0 0" />
+      <geometry>
+        <cylinder radius="0.03" length="0.03" />
+      </geometry>
+      <material name="">
+        <color rgba="1 0 0 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_gripper_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.20 0 0" />
+    <parent link="left_wrist_pitch_link" />
+    <child link="left_gripper_link" />
+    <axis xyz="-1 0 0" />
+    <limit effort="3" lower="0" upper="0.1" velocity="0" />
+  </joint>
+  <!-- 左虚拟末端  参考标定球心-->
+  <link name="left_end_link">
+    <visual>
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <material name="">
+        <color rgba="1 0 0 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_end_joint" type="fixed">
+    <origin rpy="0.0 0.0 0.0" xyz="0.23625627591484621 -0.0025554767365037786 0.003006273110173564" />
+    <parent link="left_wrist_pitch_link" />
+    <child link="left_end_link" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <!-- 相机2 -->
+  <link name="left_camera_link">
+  </link>
+  <joint name="left_camera_joint" type="fixed">
+    <origin xyz="0.147500901354 -0.0900972088706 -0.0012303567862" rpy="1.72723233616 -1.55400664974 1.41262056859" />
+    <parent link="left_wrist_pitch_link" />
+    <child link="left_camera_link" />
+    <axis xyz="0 0 0" />
+  </joint>
+
+  <!-- 右臂 -->
+  <link name="right_shoulder_pitch_link">
+    <inertial>
+      <origin xyz="0.00044278055 -0.08684867 0.00031883362" rpy="0 0 0" />
+      <mass value="5.1555213" />
+      <inertia ixx="0.025916271" ixy="0.00009122297" ixz="-0.00034744366" iyy="0.0097206294" iyz="-0.000029968478" izz="0.024180017" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_shoulder_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_shoulder_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_shoulder_pitch_joint" type="revolute">
+    <origin xyz="0.03450600000000045 -0.1287800000000004 -2.7834728575788044e-16" rpy="-1.457984032500315e-14 1.0584530754545928e-14 0.26180000000000575" />
+    <parent link="body_link" />
+    <child link="right_shoulder_pitch_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2.75" upper="2.75" effort="0" velocity="0" />
+  </joint>
+  <link name="right_shoulder_roll_link">
+    <inertial>
+      <origin xyz="0.0027040503 -0.000027394763 -0.11767608" rpy="0 0 0" />
+      <mass value="3.2958250" />
+      <inertia ixx="0.015937569" ixy="0.000022762416" ixz="-0.0010405739" iyy="0.016754329" iyz="0.0000028481204" izz="0.0077496678" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_shoulder_roll_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_shoulder_roll_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_shoulder_roll_joint" type="revolute">
+    <origin xyz="0.0006630353013465941 -0.1478800000000005 -0.0028313045645197137" rpy="-0.0069289857380238525 3.1287746750435976e-05 0.004515548619798725" />
+    <parent link="right_shoulder_pitch_link" />
+    <child link="right_shoulder_roll_link" />
+    <axis xyz="1 0 0" />
+    <limit lower="-3.14" upper="0" effort="0" velocity="0" />
+  </joint>
+  <link name="right_shoulder_yaw_link">
+    <inertial>
+      <origin xyz="0.01021139 0.00065038904 -0.17985638" rpy="0 0 0" />
+      <mass value="3.9514938" />
+      <inertia ixx="0.028690656" ixy="-0.000011038891" ixz="0.0016573935" iyy="0.030999091" iyz="0.00011122996" izz="0.0064216394" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_shoulder_yaw_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_shoulder_yaw_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_shoulder_yaw_joint" type="revolute">
+    <origin xyz="0.0006631171261576532 -0.003953378344565334 -0.1643780527458889" rpy="-0.005486611362585293 -0.0036790188837296785 -0.26432711019300226" />
+    <parent link="right_shoulder_roll_link" />
+    <child link="right_shoulder_yaw_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.96" upper="2.96" effort="0" velocity="0" />
+  </joint>
+  <link name="right_elbow_pitch_link">
+    <inertial>
+      <origin xyz="-0.024903944 0.0038531656 -0.10774969" rpy="0 0 0" />
+      <mass value="2.2564195" />
+      <inertia ixx="0.015505411" ixy="-0.00013985777" ixz="-0.0016588234" iyy="0.015221611" iyz="-0.00076398262" izz="0.0052062246" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_elbow_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_elbow_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_elbow_pitch_joint" type="revolute">
+    <origin xyz="0.017062543236044773 -0.0010517196715661126 -0.22040436040709988" rpy="0.0055678506344355345 0.0009279082885408952 -0.0023113153072968316" />
+    <parent link="right_shoulder_yaw_link" />
+    <child link="right_elbow_pitch_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-2.44" upper="0.69" effort="0" velocity="0" />
+  </joint>
+  <link name="right_wrist_yaw_link">
+    <inertial>
+      <origin xyz="0.0034062553 -0.00000088807566 -0.052900973" rpy="0 0 0" />
+      <mass value="0.36562938" />
+      <inertia ixx="0.00061777587" ixy="-0.00000001898301" ixz="0.000017840113" iyy="0.00094201818" iyz="-0.000000024651014" izz="0.00059485308" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_wrist_yaw_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_wrist_yaw_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_wrist_yaw_joint" type="revolute">
+    <origin xyz="-0.03717055040572074 -0.0010046315923384552 -0.18921180640303228" rpy="0.002449521011940514 6.882199306889614e-05 0.0044540640297139715" />
+    <parent link="right_elbow_pitch_link" />
+    <child link="right_wrist_yaw_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.76" upper="2.76" effort="0" velocity="0" />
+  </joint>
+  <link name="right_wrist_roll_link">
+    <inertial>
+      <origin xyz="0.0013640544 -0.0013361784 -0.043122487" rpy="0 0 0" />
+      <mass value="1.9937352" />
+      <inertia ixx="0.0050898515" ixy="-0.000021543182" ixz="-0.000092460795" iyy="0.0050695622" iyz="-0.000090338198" izz="0.0016692031" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_wrist_roll_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_wrist_roll_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_wrist_roll_joint" type="revolute">
+    <origin xyz="5.697636394227227e-05 0.0005694107614711343 -0.09220964989809494" rpy="-0.0037047220407240415 0.006002894091459369 0.0044540505992020345" />
+    <parent link="right_wrist_yaw_link" />
+    <child link="right_wrist_roll_link" />
+    <axis xyz="1 0 0" />
+    <limit lower="-1.83" upper="1.83" effort="0" velocity="0" />
+  </joint>
+  <link name="right_wrist_pitch_link">
+    <inertial>
+      <origin xyz="-0.0005062607 -0.0037886367 -0.040402789" rpy="0 0 0" />
+      <mass value="0.32854969" />
+      <inertia ixx="0.00075343997" ixy="0.00000054465441" ixz="-0.0000050660986" iyy="0.00049479172" iyz="0.0000019318171" izz="0.0005553659" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="-1.570796327 0 1.570796327" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_wrist_pitch_link.STL" />
+      </geometry>
+      <material name="">
+        <color rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="-1.570796327 0 1.570796327" />
+      <geometry>
+        <mesh filename="file:///root/work_space/ros2_ws/src/mos_urdf/meshes/mos_p20/right_wrist_pitch_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_wrist_pitch_joint" type="revolute">
+    <origin xyz="3.675795227006339e-05 0.0008026201890906797 -0.0820778703360117" rpy="-0.0014191891154540113 1.5670129613180113 -1.5693540132071013" />
+    <parent link="right_wrist_roll_link" />
+    <child link="right_wrist_pitch_link" />
+    <axis xyz="0 0 1" />
+    <limit lower="-1.57" upper="1.57" effort="0" velocity="0" />
+  </joint>
+  <!-- 右虚拟夹爪 -->
+  <link name="right_gripper_link">
+    <visual>
+      <origin rpy="0 1.5708 0" xyz="0 0 0" />
+      <geometry>
+        <cylinder radius="0.03" length="0.03" />
+      </geometry>
+      <material name="">
+        <color rgba="1 0 0 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_gripper_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.20 0 0" />
+    <parent link="right_wrist_pitch_link" />
+    <child link="right_gripper_link" />
+    <axis xyz="-1 0 0" />
+    <limit effort="3" lower="0" upper="0.1" velocity="0" />
+  </joint>
+  <!-- 右虚拟末端  参考标定球心-->
+  <link name="right_end_link">
+    <visual>
+      <geometry>
+        <sphere radius="0.01" />
+      </geometry>
+      <material name="">
+        <color rgba="1 0 0 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_end_joint" type="fixed">
+    <origin rpy="0.0 0.0 0.0" xyz="0.22680035987794078 0.025691844847551597 -0.000783883829641545" />
+    <parent link="right_wrist_pitch_link" />
+    <child link="right_end_link" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-0.062" upper="0" effort="0" velocity="0" />
+  </joint>
+  <!-- 相机3 -->
+  <link name="right_camera_link">
+  </link>
+  <joint name="right_camera_joint" type="fixed">
+    <origin xyz="0.147472071848 0.0929293313132 0.00732542179977" rpy="-2.09123511425 1.55674707614 -2.08388977518" />
+    <parent link="right_wrist_pitch_link" />
+    <child link="right_camera_link" />
+    <axis xyz="0 0 0" />
+  </joint>
+</robot>
